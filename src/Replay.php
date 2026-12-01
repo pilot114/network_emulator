@@ -92,7 +92,7 @@ final class Replay
                 'dns' => $node instanceof IpNode ? $node->dnsServer : null,
                 'services' => $node instanceof IpNode ? $node->services : [],
                 'routes' => $node instanceof IpNode ? self::routes($node) : [],
-                'protocols' => $node instanceof IpNode ? $node->features() : [],
+                'protocols' => $node->features(),
             ], $this->network->nodes)),
             'links' => array_map(static fn(Link $link) => [
                 'name' => $link->name(),

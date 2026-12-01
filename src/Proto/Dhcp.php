@@ -48,6 +48,12 @@ final class Dhcp
     ) {
     }
 
+    /** Тип сообщения: DISCOVER, OFFER, … */
+    public function typeName(): string
+    {
+        return self::NAMES[$this->type] ?? "тип {$this->type}";
+    }
+
     public function isReply(): bool
     {
         return in_array($this->type, [self::OFFER, self::ACK, self::NAK], true);
@@ -127,7 +133,7 @@ final class Dhcp
 
     public function describe(): string
     {
-        $text = 'DHCP ' . (self::NAMES[$this->type] ?? "тип {$this->type}") . sprintf(' xid=%08x %s', $this->xid, Mac::format($this->mac));
+        $text = "DHCP {$this->typeName()}" . sprintf(' xid=%08x %s', $this->xid, Mac::format($this->mac));
         if ($this->yourIp !== '0.0.0.0') {
             $text .= " адрес {$this->yourIp}" . ($this->prefix !== null ? "/{$this->prefix}" : '');
         } elseif ($this->requested !== null) {

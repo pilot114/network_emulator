@@ -66,6 +66,15 @@ final class IpNode extends Node
     private array $tcpListeners = [];
     /** @var array<string, TcpConnection> */
     private array $tcpConnections = [];
+    /** @var array<int, array<string, true>> слушающий порт → полуоткрытые соединения (SYN_RCVD) */
+    private array $synQueue = [];
+    /** @var array<int, true> порты, о переполнении очереди которых уже сказано в журнале */
+    private array $synFloodWarned = [];
+    /** @var array<int, Port> порты со строгой проверкой обратного пути (uRPF), по spl_object_id */
+    private array $urpf = [];
+    private ?LogThrottle $urpfJournal = null;
+    /** Секрет для SYN cookies: создаётся при первой нужде. */
+    private ?string $cookieSecret = null;
     /** @var array<int, \Closure(Ipv4, Icmp): void> */
     private array $icmpListeners = [];
     private int $icmpListenerId = 0;
@@ -180,6 +189,17 @@ final class IpNode extends Node
         unset($this->groups[$group]);
     }
 
+    /**
+     * Строгий uRPF (BCP 38) на порту: пакет IPv4 принимается, только если маршрут к его отправителю
+     * ведёт обратно через этот же порт. Так провайдер не выпускает из сети клиента пакеты с чужими
+     * адресами отправителя.
+     */
+    public function checkSource(Port $port): void
+    {
+        $this->urpf[spl_object_id($port)] = $port;
+        $this->urpfJournal ??= new LogThrottle($this);
+    }
+
     public function ipListen(int $protocol, \Closure $handler): void
     {
         $this->ipHandlers[$protocol][] = $handler;
@@ -192,6 +212,7 @@ final class IpNode extends Node
             ...array_map(static fn(RoutingProtocol $protocol) => $protocol->describe(), $this->protocols),
             $this->nat?->describe(),
             $this->firewall?->describe(),
+            $this->urpf === [] ? null : 'uRPF на портах к ' . implode(', ', array_map(static fn(Port $port) => $port->link->other($port)->node->name, array_values($this->urpf))),
         ]));
     }
 
@@ -233,6 +254,16 @@ final class IpNode extends Node
     public function ephemeralPort(): int
     {
         return 49152 + ($this->ephemeral++ % 16384);
+    }
+
+    /** Свободный случайный порт UDP (RFC 6056): угадать его постороннему не легче, чем 16-битное число. */
+    public function randomUdpPort(): int
+    {
+        do {
+            $port = $this->sim->rng->getInt(1024, 65535);
+        } while (isset($this->udpSockets[$port]));
+
+        return $port;
     }
 
     // --- приём ---------------------------------------------------------------
@@ -278,6 +309,17 @@ final class IpNode extends Node
 
     private function receiveIp(Port $port, Ipv4 $packet): void
     {
+        if (isset($this->urpf[spl_object_id($port)]) && $packet->src !== '0.0.0.0' && !$this->table->reachableVia($packet->src, $port)) {
+            $this->urpfJournal->log($port->name, static fn() => sprintf(
+                'uRPF: с порта %s (%s) отброшен пакет %s → %s — обратный маршрут к отправителю ведёт не через этот порт',
+                $port->name,
+                $port->link->other($port)->node->name,
+                $packet->src,
+                $packet->dst,
+            ));
+
+            return;
+        }
         if ($this->nat !== null && $port === $this->nat->outside && $packet->dst === $port->ip) {
             // трансляция нужна целому пакету: фрагменты сначала собираются
             $packet = $packet->isFragment() ? $this->reassemble($packet) : $packet;
@@ -423,7 +465,12 @@ final class IpNode extends Node
 
             return;
         }
-        $socket($packet->src, $udp->srcPort, $udp->payload, $port, $packet);
+        try {
+            $socket($packet->src, $udp->srcPort, $udp->payload, $port, $packet);
+        } catch (\UnexpectedValueException $e) {
+            // приложение не разобрало датаграмму: настоящий сервис её просто выбрасывает
+            $this->log("UDP: датаграмма {$packet->src}:{$udp->srcPort} → порт {$udp->dstPort} не разобрана и отброшена ({$e->getMessage()})");
+        }
     }
 
     private function deliverTcp(Ipv4|Ipv6 $packet, Tcp $segment): void
@@ -435,15 +482,78 @@ final class IpNode extends Node
             return;
         }
         $accept = $this->tcpListeners[$segment->dstPort] ?? null;
-        if ($accept !== null && ($segment->flags & (Tcp::SYN | Tcp::ACK | Tcp::RST)) === Tcp::SYN) {
+        $flags = $segment->flags & (Tcp::SYN | Tcp::ACK | Tcp::RST);
+        if ($accept !== null && $flags === Tcp::SYN) {
+            if (count($this->synQueue[$segment->dstPort] ?? []) >= $this->tcp->backlog) {
+                $this->synQueueFull($packet, $segment);
+
+                return;
+            }
             $connection = new TcpConnection($this, $packet->dst, $segment->dstPort, $packet->src, $segment->srcPort);
-            $connection->onConnected = static fn() => $accept($connection);
+            $this->synQueue[$segment->dstPort][$key] = true;
+            $connection->onConnected = function () use ($connection, $accept, $key): void {
+                unset($this->synQueue[$connection->localPort][$key]);
+                $accept($connection);
+            };
             $this->tcpConnections[$key] = $connection;
             $connection->accept($segment);
 
             return;
         }
+        if ($accept !== null && $flags === Tcp::ACK && $this->tcp->syncookies && $this->acceptCookie($packet, $segment, $accept)) {
+            return;
+        }
         $this->sendReset($packet, $segment); // порт закрыт
+    }
+
+    /**
+     * Очередь полуоткрытых соединений порта заполнена — признак SYN flood. Без SYN cookies новый SYN
+     * отбрасывается (клиент повторит его по таймеру), с ними сервер отвечает SYN/ACK, ничего не запоминая.
+     */
+    private function synQueueFull(Ipv4|Ipv6 $packet, Tcp $syn): void
+    {
+        if (!isset($this->synFloodWarned[$syn->dstPort])) {
+            $this->synFloodWarned[$syn->dstPort] = true;
+            $this->log(sprintf(
+                'TCP: возможен SYN flood на порту %d — очередь полуоткрытых соединений заполнена (%d), %s',
+                $syn->dstPort,
+                $this->tcp->backlog,
+                $this->tcp->syncookies ? 'отвечаем SYN cookies' : 'новые SYN отбрасываются',
+            ));
+        }
+        if (!$this->tcp->syncookies) {
+            return;
+        }
+        $tuple = TcpConnection::makeKey($packet->dst, $syn->dstPort, $packet->src, $syn->srcPort);
+        $cookie = SynCookie::make($this->cookieSecret(), $tuple, $syn->seq, $syn->options['mss'] ?? 536, $this->sim->now());
+        $reply = new Tcp($syn->dstPort, $syn->srcPort, $cookie['seq'], $syn->seq + 1, Tcp::SYN | Tcp::ACK, 0xFFFF, '', ['mss' => $cookie['mss']]);
+        $this->sendIp($packet->dst, $packet->src, Ipv4::TCP, $reply->encode($packet->dst, $packet->src));
+    }
+
+    /** ACK на SYN/ACK с cookie: соединение восстанавливается из номеров; false — это не наш cookie. */
+    private function acceptCookie(Ipv4|Ipv6 $packet, Tcp $ack, \Closure $accept): bool
+    {
+        if ($this->cookieSecret === null) {
+            return false; // cookies ещё не выдавались
+        }
+        $key = TcpConnection::makeKey($packet->dst, $ack->dstPort, $packet->src, $ack->srcPort);
+        $mss = SynCookie::check($this->cookieSecret, $key, $ack->seq - 1, $ack->ack - 1, $this->sim->now());
+        if ($mss === null) {
+            return false;
+        }
+        $connection = new TcpConnection($this, $packet->dst, $ack->dstPort, $packet->src, $ack->srcPort, $ack->ack - 1);
+        $connection->acceptCookie($ack, $mss);
+        $this->tcpConnections[$key] = $connection;
+        $this->log("TCP: соединение с {$packet->src}:{$ack->srcPort} восстановлено по SYN cookie");
+        $accept($connection);
+        $connection->receive($ack); // в том же сегменте могут быть данные
+
+        return true;
+    }
+
+    private function cookieSecret(): string
+    {
+        return $this->cookieSecret ??= $this->sim->rng->getBytes(16);
     }
 
     /**
@@ -679,7 +789,7 @@ final class IpNode extends Node
 
     public function tcpForget(TcpConnection $connection): void
     {
-        unset($this->tcpConnections[$connection->key()]);
+        unset($this->tcpConnections[$connection->key()], $this->synQueue[$connection->localPort][$connection->key()]);
     }
 
     private function sendIcmpError(Ipv4 $original, int $type, int $code, string $src, int $mtu = 0): void
@@ -732,7 +842,7 @@ final class IpNode extends Node
         foreach ($this->protocols as $protocol) {
             $protocol->stop();
         }
-        $this->arpCache = $this->arpPending = $this->pathMtu = $this->reassembly = [];
+        $this->arpCache = $this->arpPending = $this->pathMtu = $this->reassembly = $this->synQueue = $this->synFloodWarned = [];
         $this->v6->reset();
         foreach ($this->tcpConnections as $connection) {
             $connection->abort();

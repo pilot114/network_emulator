@@ -32,6 +32,12 @@ abstract class Node
         return $this->ports[] = new Port($this, 'eth' . $physical, $mac, $ip, $prefix);
     }
 
+    /** @return list<string> протоколы и защитные функции узла — для show и веб-интерфейса */
+    public function features(): array
+    {
+        return [];
+    }
+
     /** Кадр пришёл из канала на порт узла. */
     abstract public function receive(Port $port, string $frame): void;
 

@@ -12,7 +12,8 @@ use PHPUnit\Framework\TestCase;
 /**
  * Каждый сценарий из scenarios/: прогон без ошибок, ожидаемое поведение в журнале приложений,
  * дамп читается веб-интерфейсом без нераспознанных кадров, у сценария есть объяснение (about),
- * а Wireshark (tshark, если установлен) разбирает дамп без ошибок и находит протоколы сценария.
+ * а Wireshark (tshark, если установлен) разбирает дамп без ошибок, находит протоколы сценария
+ * и по каждому фильтру из подсказок находит кадры.
  */
 final class ScenariosTest extends TestCase
 {
@@ -161,10 +162,15 @@ final class ScenariosTest extends TestCase
             foreach ($patterns as $pattern) {
                 self::assertMatchesRegularExpression("~$pattern~u", $run->log);
             }
-            $this->assertReplayable($run);
+            $about = $this->assertReplayable($run);
             $tshark = self::tshark();
             if ($tshark !== null) {
                 $this->assertWiresharkAgrees($tshark, $run->dump, $protocols);
+                foreach ($about['watch'] as $item) {
+                    if ($item['filter'] !== null) {
+                        $this->assertFilterMatches($tshark, $run->dump, $item['filter']);
+                    }
+                }
             }
         } finally {
             $run->remove();
@@ -202,8 +208,12 @@ final class ScenariosTest extends TestCase
         $this->addToAssertionCount(1);
     }
 
-    /** Веб-интерфейс читает дамп: все кадры на месте и разобраны, объяснение сценария показывается. */
-    private function assertReplayable(ScenarioRun $run): void
+    /**
+     * Веб-интерфейс читает дамп: все кадры на месте и разобраны, объяснение сценария показывается.
+     *
+     * @return array{title: string, text: list<string>, watch: list<array{at: ?float, text: string, filter: ?string}>}
+     */
+    private function assertReplayable(ScenarioRun $run): array
     {
         $header = null;
         $frames = 0;
@@ -229,6 +239,8 @@ final class ScenariosTest extends TestCase
         self::assertSame($frames, $end);
         self::assertSame([], array_slice($unknown, 0, 5), 'кадры, которые не разобрал FrameDescriber');
         $this->assertExplained($header['about'] ?? null, max($last, $header['until'] ?? 0.0));
+
+        return $header['about'];
     }
 
     /**
@@ -286,6 +298,22 @@ final class ScenariosTest extends TestCase
         foreach ($protocols as $protocol) {
             self::assertArrayHasKey($protocol, $seen, "Wireshark не нашёл в дампе протокол $protocol");
         }
+    }
+
+    /** Фильтр отображения из подсказки сценария корректен и находит в дампе хотя бы один кадр. */
+    private function assertFilterMatches(string $tshark, string $dump, string $filter): void
+    {
+        $process = proc_open([$tshark, '-r', $dump, '-n', '-Y', $filter, '-T', 'fields', '-e', 'frame.number'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+        self::assertIsResource($process);
+        $matched = 0;
+        while (($line = fgets($pipes[1])) !== false) {
+            $matched += trim($line) !== '' ? 1 : 0;
+        }
+        $stderr = stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        self::assertSame(0, proc_close($process), "tshark -Y '$filter': $stderr");
+        self::assertGreaterThan(0, $matched, "фильтр Wireshark «{$filter}» из подсказки не нашёл ни одного кадра");
     }
 
     private static function tshark(): ?string

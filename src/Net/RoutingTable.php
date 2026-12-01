@@ -87,7 +87,39 @@ final class RoutingTable
      * @param int $flow хеш потока для выбора среди равноценных хопов
      * @return array{gateway: ?string, port: ?Port, route: Route}|null port null — blackhole
      */
-    public function lookup(string $dst, int $flow = 0, int $depth = 0): ?array
+    public function lookup(string $dst, int $flow = 0): ?array
+    {
+        $match = $this->match($dst, $flow);
+        if ($match === null) {
+            return null;
+        }
+        [$route, $usable] = $match;
+        if ($usable === []) {
+            return ['gateway' => null, 'port' => null, 'route' => $route];
+        }
+
+        return $usable[$flow % count($usable)] + ['route' => $route];
+    }
+
+    /** Ведёт ли маршрут к адресу через этот порт (любой из равноценных хопов) — проверка uRPF. */
+    public function reachableVia(string $dst, Port $port): bool
+    {
+        foreach ($this->match($dst)[1] ?? [] as $hop) {
+            if ($hop['port'] === $port) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Самый точный действующий маршрут и его работающие хопы; пустой список хопов — blackhole.
+     * Хоп с рекурсивным шлюзом раскрывается в порт по пути к шлюзу (с выбором по хешу потока).
+     *
+     * @return array{0: array<string, mixed>, 1: list<array{gateway: ?string, port: Port}>}|null
+     */
+    private function match(string $dst, int $flow = 0, int $depth = 0): ?array
     {
         $address = ip2long($dst);
         foreach ($this->active as $route) {
@@ -95,7 +127,7 @@ final class RoutingTable
                 continue;
             }
             if ($route['hops'] === []) {
-                return ['gateway' => null, 'port' => null, 'route' => $route];
+                return [$route, []];
             }
             $usable = [];
             foreach ($route['hops'] as $hop) {
@@ -103,13 +135,14 @@ final class RoutingTable
                     if ($hop['port']->link->isUp()) {
                         $usable[] = $hop;
                     }
-                } elseif ($depth < 2 && ($resolved = $this->lookup($hop['gateway'], $flow, $depth + 1)) !== null && $resolved['port'] !== null) {
+                } elseif ($depth < 2 && ($resolved = $this->match($hop['gateway'], $flow, $depth + 1)) !== null && $resolved[1] !== []) {
                     // рекурсивный next hop: идём к нему тем же путём, что и к самому шлюзу
-                    $usable[] = ['gateway' => $resolved['gateway'] ?? $hop['gateway'], 'port' => $resolved['port']];
+                    $next = $resolved[1][$flow % count($resolved[1])];
+                    $usable[] = ['gateway' => $next['gateway'] ?? $hop['gateway'], 'port' => $next['port']];
                 }
             }
             if ($usable !== []) {
-                return $usable[$flow % count($usable)] + ['route' => $route];
+                return [$route, $usable];
             }
         }
 

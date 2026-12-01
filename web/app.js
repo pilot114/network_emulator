@@ -46,7 +46,7 @@ const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 const state = {
   /** Открытый сценарий каталога scenarios; null — файлы из командной строки. */
   scenario: null,
-  /** Объяснение сценария: title, text (абзацы), watch (подсказки с моментом at); null — его нет. */
+  /** Объяснение сценария: title, text (абзацы), watch (подсказки с моментом at и фильтром Wireshark); null — его нет. */
   about: null,
   nodes: [],
   nodeByName: new Map(),
@@ -1309,10 +1309,12 @@ function renderIntro() {
 
 /** Объяснение сценария: что происходит и на что смотреть; время подсказки — кнопка перехода к этому моменту. */
 function aboutHtml(about) {
-  const watch = about.watch.map(({ at, text }) => `<li>${at === null
+  const watch = about.watch.map(({ at, text, filter }) => `<li>${at === null
     ? '<span class="at">•</span>'
     : `<button class="at" type="button" data-at="${at}" title="Перейти к этому моменту">${Number(at.toFixed(3))} с</button>`
-  }<span>${escapeHtml(text)}</span></li>`).join('');
+  }<span>${escapeHtml(text)}${filter
+    ? `<br><span class="muted">Wireshark:</span> <code class="filter" title="Фильтр отображения Wireshark">${escapeHtml(filter)}</code>`
+    : ''}</span></li>`).join('');
   return `<article class="about">
     <h2>${escapeHtml(about.title)}</h2>
     ${about.text.map((paragraph) => `<p>${escapeHtml(paragraph)}</p>`).join('')}

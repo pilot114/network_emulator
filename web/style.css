@@ -262,6 +262,7 @@ button:hover { border-color: var(--muted); }
 .watch .at { justify-self: end; font: 12px/1.4 var(--data); white-space: nowrap; }
 .watch span.at { color: var(--muted); padding-right: 6px; }
 .watch button.at { padding: 0 6px; }
+.watch code.filter { font: 12px/1.4 var(--data); user-select: all; overflow-wrap: anywhere; }
 
 .details h2 {
   display: flex; align-items: baseline; gap: 8px;

@@ -9,7 +9,10 @@ use Oleg\NetworkEmulator\Proto\Dns;
 use Oleg\NetworkEmulator\Proto\Ip;
 use Oleg\NetworkEmulator\Proto\Ip6;
 
-/** Stub-резолвер: запрос записи A или AAAA к DNS-серверу узла по UDP с повторами. */
+/**
+ * Stub-резолвер: запрос записи A или AAAA к DNS-серверу узла по UDP с повторами. Запрос уходит
+ * со случайного порта; ответ принимается только от своего DNS-сервера и только на свой вопрос.
+ */
 final class DnsClient
 {
     private const TIMEOUT = 2.0;
@@ -43,7 +46,7 @@ final class DnsClient
         private readonly \Closure $callback,
         private readonly int $type,
     ) {
-        $this->port = $node->ephemeralPort();
+        $this->port = $node->randomUdpPort();
         $this->id = $node->sim->rng->getInt(0, 0xFFFF);
         $node->udpBind($this->port, $this->receive(...));
     }
@@ -70,17 +73,18 @@ final class DnsClient
     private function receive(string $src, int $srcPort, string $payload): void
     {
         $answer = Dns::decode($payload);
-        if (!$answer->response || $answer->id !== $this->id) {
+        if (!$answer->response || $answer->id !== $this->id || $src !== $this->node->dnsServer || $srcPort !== 53
+            || strcasecmp(rtrim($answer->name, '.'), $this->name) !== 0 || $answer->type !== $this->type) {
             return;
         }
-        if ($answer->address() === null) {
+        if ($answer->addressFor($this->name) === null) {
             $this->finish(null, match ($answer->rcode) {
                 Dns::NXDOMAIN => "имя «{$this->name}» не найдено (NXDOMAIN)",
                 Dns::NOERROR => "у «{$this->name}» нет записи {$answer->typeName()}",
                 default => "DNS-сервер не смог разрешить «{$this->name}» (код {$answer->rcode})",
             });
         } else {
-            $this->finish($answer->address(), null);
+            $this->finish($answer->addressFor($this->name), null);
         }
     }
 

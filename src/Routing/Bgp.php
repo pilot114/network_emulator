@@ -25,6 +25,11 @@ use Oleg\NetworkEmulator\Proto\Ip;
  * Пути со своей AS в AS_PATH отбрасываются (защита от петель). В iBGP пути передаются с NEXT_HOP
  * себя (next-hop-self) и не передаются дальше другим iBGP-соседям.
  *
+ * Защита от перехвата при приёме маршрутов: фильтр префиксов eBGP-соседа (принимаются только
+ * префиксы внутри разрешённых ему) и проверка происхождения по RPKI (ROV, RFC 6811). ROA говорит,
+ * какая AS вправе объявлять префикс и до какой длины; маршрут, накрытый ROA, но с другой исходной AS
+ * или длиннее maxLength, недействителен (Invalid) и отбрасывается. Маршрут без ROA (NotFound) принимается.
+ *
  * @phpstan-import-type Path from Message
  */
 final class Bgp extends RoutingProtocol
@@ -48,6 +53,10 @@ final class Bgp extends RoutingProtocol
     /** @var array<string, array<string, string>> сосед → сеть → отправленные атрибуты (Adj-RIB-Out) */
     private array $ribOut = [];
     private int $heard = 0;
+    /** @var array<int, list<array{0: int, 1: int}>> порт eBGP-соседа (spl_object_id) → разрешённые ему префиксы */
+    private array $importFilters = [];
+    /** @var ?list<array{network: int, prefix: int, asn: int, maxLength: int}> ROA для проверки происхождения; null — проверки нет */
+    private ?array $roas = null;
 
     /** @param list<array{0: int, 1: int}> $announce префиксы, объявляемые сверх подключённых LAN */
     public function __construct(IpNode $router, public readonly int $asn, array $announce)
@@ -73,7 +82,25 @@ final class Bgp extends RoutingProtocol
     public function describe(): string
     {
         return "BGP: AS {$this->asn}, Router ID {$this->router->routerId()}, объявляет "
-            . implode(', ', array_map(static fn(array $p) => long2ip($p[0]) . "/{$p[1]}", $this->originated));
+            . implode(', ', array_map(static fn(array $p) => long2ip($p[0]) . "/{$p[1]}", $this->originated))
+            . ($this->importFilters === [] ? '' : ', фильтры префиксов соседей')
+            . ($this->roas === null ? '' : ', проверка RPKI (ROV)');
+    }
+
+    /**
+     * Фильтр префиксов для соседа за портом: принимаются только префиксы внутри перечисленных.
+     *
+     * @param list<array{0: int, 1: int}> $prefixes
+     */
+    public function filterImports(Port $port, array $prefixes): void
+    {
+        $this->importFilters[spl_object_id($port)] = $prefixes;
+    }
+
+    /** @param list<array{network: int, prefix: int, asn: int, maxLength: int}> $roas */
+    public function validateOrigins(array $roas): void
+    {
+        $this->roas = $roas;
     }
 
     /** Сосед BGP; вызывается при сборке сети. */
@@ -304,9 +331,47 @@ final class Bgp extends RoutingProtocol
 
                 continue;
             }
+            $rejected = $this->rejection($address, $network, $prefix, $update['path']['asPath']);
+            if ($rejected !== null) {
+                unset($this->ribIn[$address][$key]);
+                $this->router->log(sprintf('BGP: %s от %s (AS_PATH %s) отклонён: %s', self::name($key), $address, implode(' ', $update['path']['asPath']), $rejected));
+
+                continue;
+            }
             $this->ribIn[$address][$key] = $update['path'];
         }
         $this->decide($affected);
+    }
+
+    /**
+     * Причина не принимать маршрут: фильтр префиксов соседа и проверка RPKI; null — маршрут принимается.
+     *
+     * @param list<int> $asPath
+     */
+    private function rejection(string $address, int $network, int $prefix, array $asPath): ?string
+    {
+        $reasons = [];
+        $port = $this->sessions[$address]['port'];
+        $allowed = $port === null ? null : ($this->importFilters[spl_object_id($port)] ?? null);
+        if ($allowed !== null && !array_filter($allowed, static fn(array $a) => $prefix >= $a[1] && ($network & Ip::mask($a[1])) === $a[0])) {
+            $reasons[] = 'нет в фильтре префиксов соседа';
+        }
+        if ($this->roas !== null) {
+            $origin = $asPath === [] ? $this->asn : $asPath[array_key_last($asPath)];
+            $covering = array_filter($this->roas, static fn(array $roa) => $prefix >= $roa['prefix'] && ($network & Ip::mask($roa['prefix'])) === $roa['network']);
+            $valid = array_filter($covering, static fn(array $roa) => $roa['asn'] === $origin && $prefix <= $roa['maxLength']);
+            if ($covering !== [] && $valid === []) {
+                $reasons[] = 'RPKI Invalid — ' . implode('; ', array_map(static fn(array $roa) => sprintf(
+                    'ROA %s/%d разрешает AS %d до /%d',
+                    long2ip($roa['network']),
+                    $roa['prefix'],
+                    $roa['asn'],
+                    $roa['maxLength'],
+                ), $covering)) . ", а маршрут /$prefix от AS $origin";
+            }
+        }
+
+        return $reasons === [] ? null : implode('; ', $reasons);
     }
 
     /** @param list<string> $keys пересчитать лучший путь к этим сетям */

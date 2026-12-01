@@ -128,13 +128,14 @@ final class TcpConnection
         public readonly int $localPort,
         public readonly string $remoteIp,
         public readonly int $remotePort,
+        ?int $iss = null,
     ) {
         $this->settings = $node->tcp;
         $v6 = str_contains($localIp, ':');
         $this->headers = $v6 ? 60 : 40;
         $this->mss = min($v6 ? self::MSS6 : self::MSS, $node->pathMtu($remoteIp) - $this->headers);
         $this->cc = CongestionControl::create($this->settings->congestion, $this->mss);
-        $this->iss = $node->sim->rng->getInt(0, 0x7FFFFFFF);
+        $this->iss = $iss ?? $node->sim->rng->getInt(0, 0x7FFFFFFF);
         $this->sndUna = $this->sndNxt = $this->sndMax = $this->recoverPoint = $this->iss;
         $this->onConnected = $this->onData = $this->onEof = $this->onError = static function (): void {
         };
@@ -165,6 +166,19 @@ final class TcpConnection
         $this->peerWindow = $syn->window;
         $this->state = 'SYN_RCVD';
         $this->sendSyn();
+    }
+
+    /**
+     * Соединение по SYN cookie: SYN не запоминался, а ACK клиента подтвердил cookie (наш начальный
+     * номер). Опций, кроме MSS, cookie не хранит — соединение идёт без SACK, масштаба окна и меток времени.
+     */
+    public function acceptCookie(Tcp $ack, int $peerMss): void
+    {
+        $this->rcvNxt = $ack->seq;
+        $this->peerMss = $peerMss;
+        $this->sndNxt = $this->sndMax = $this->iss + 1; // наш SYN/ACK
+        $this->synRetransmitted = true; // время в пути по рукопожатию неизвестно
+        $this->establish($ack);
     }
 
     /** Можно ли ещё передавать данные: соединение установлено и приложение его не закрывало. */

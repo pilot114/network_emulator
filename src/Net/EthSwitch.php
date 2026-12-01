@@ -28,6 +28,8 @@ final class EthSwitch extends Node
     private array $vlans = [];
     /** RSTP; без него петля из коммутаторов вызывает широковещательный шторм. */
     public ?Rstp $stp = null;
+    /** DHCP snooping и проверка ARP: ответы DHCP и ARP с недоверенных портов. */
+    public ?DhcpSnooping $snooping = null;
     private int $epoch = 0;
 
     public function __construct(string $name, Simulation $sim, public readonly bool $igmpSnooping = false)
@@ -63,6 +65,9 @@ final class EthSwitch extends Node
         } else {
             $vlan = $mode['access'];
         }
+        if ($this->snooping !== null && !$this->snooping->admit($port, $frame)) {
+            return; // отброшенный кадр не учит и таблицу MAC
+        }
         $this->macTable["$vlan|" . substr($frame, 6, 6)] = $port;
         if ($state === 'learning') {
             return; // порт учит адреса, но ещё не пересылает
@@ -84,6 +89,11 @@ final class EthSwitch extends Node
                 $target->send(isset($egress['trunk']) ? Ethernet::tag($frame, $vlan) : $frame);
             }
         }
+    }
+
+    public function features(): array
+    {
+        return $this->snooping === null ? [] : [$this->snooping->describe()];
     }
 
     /**
@@ -112,6 +122,7 @@ final class EthSwitch extends Node
     {
         $this->epoch++;
         $this->macTable = $this->members = $this->routerPorts = [];
+        $this->snooping?->reset();
     }
 
     protected function boot(): void

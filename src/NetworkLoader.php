@@ -19,6 +19,7 @@ use Oleg\NetworkEmulator\App\SipPhone;
 use Oleg\NetworkEmulator\App\StreamServer;
 use Oleg\NetworkEmulator\App\TorrentClient;
 use Oleg\NetworkEmulator\App\WebContent;
+use Oleg\NetworkEmulator\Net\DhcpSnooping;
 use Oleg\NetworkEmulator\Net\EthSwitch;
 use Oleg\NetworkEmulator\Net\Firewall;
 use Oleg\NetworkEmulator\Net\IpNode;
@@ -102,6 +103,8 @@ final class NetworkLoader
     private array $slaacAddresses = [];
     /** @var array<string, array<string, mixed>> описания маршрутизаторов — протоколы настраиваются после подключения каналов */
     private array $routers = [];
+    /** @var list<array{network: int, prefix: int, asn: int, maxLength: int}> ROA для проверки происхождения маршрутов BGP */
+    private array $roas = [];
 
     private function __construct(private readonly Simulation $sim)
     {
@@ -124,9 +127,10 @@ final class NetworkLoader
 
     private function build(mixed $data): Network
     {
-        $this->object($data, 'описание сети', ['nodes', 'links'], ['about', 'traffic', 'events', 'until']);
+        $this->object($data, 'описание сети', ['nodes', 'links'], ['about', 'traffic', 'events', 'until', 'roa']);
         $about = array_key_exists('about', $data) ? $this->about($data['about']) : null;
         $this->bounded = array_key_exists('until', $data);
+        $this->roas = $this->roas($data['roa'] ?? []);
         $hosts = $this->buildNodes($data['nodes']);
         $this->links = $this->buildLinks($data['links']);
         $this->configureSwitches();
@@ -159,9 +163,10 @@ final class NetworkLoader
     }
 
     /**
-     * "about": {"title": "…", "text": ["абзац", …], "watch": [{"at": 3.2, "text": "…"}, {"text": "…"}]}
+     * "about": {"title": "…", "text": ["абзац", …], "watch": [{"at": 3.2, "text": "…", "filter": "arp"}, {"text": "…"}]}
+     * filter — фильтр отображения Wireshark, который находит в дампе то, о чём говорит подсказка.
      *
-     * @return array{title: string, text: list<string>, watch: list<array{at: ?float, text: string}>}
+     * @return array{title: string, text: list<string>, watch: list<array{at: ?float, text: string, filter: ?string}>}
      */
     private function about(mixed $spec): array
     {
@@ -176,10 +181,11 @@ final class NetworkLoader
         }
         $watch = [];
         foreach ($this->list($spec['watch'] ?? [], 'about.watch') as $i => $item) {
-            $this->object($item, "about.watch[$i]", ['text'], ['at']);
+            $this->object($item, "about.watch[$i]", ['text'], ['at', 'filter']);
             $watch[] = [
                 'at' => array_key_exists('at', $item) ? $this->number($item['at'], "about.watch[$i].at", 0, 1_000_000) : null,
                 'text' => $this->string($item['text'], "about.watch[$i].text"),
+                'filter' => array_key_exists('filter', $item) ? $this->pattern($item['filter'], "about.watch[$i].filter", '/^[\x20-\x7e]{1,500}$/', 'фильтр Wireshark одной строкой') : null,
             ];
         }
 
@@ -192,7 +198,7 @@ final class NetworkLoader
         $hosts = [];
         foreach ($this->list($specs, 'nodes') as $i => $spec) {
             $path = "nodes[$i]";
-            $this->object($spec, $path, ['name', 'type'], ['gateway', 'dns', 'services', 'ipv6', 'dhcp', 'dhcp_pools', 'routing', 'asn', 'announce', 'nat', 'firewall', 'dhcp_relay', 'igmp_snooping', 'routes', 'stp', 'stp_priority', 'tcp', 'domain', 'zone', 'backends', 'balance', 'origin', 'geo', 'anycast']);
+            $this->object($spec, $path, ['name', 'type'], ['gateway', 'dns', 'services', 'ipv6', 'dhcp', 'dhcp_pools', 'routing', 'asn', 'announce', 'nat', 'firewall', 'dhcp_relay', 'urpf', 'bgp_import', 'rov', 'igmp_snooping', 'routes', 'stp', 'stp_priority', 'tcp', 'dhcp_snooping', 'arp_inspection', 'domain', 'zone', 'backends', 'balance', 'origin', 'geo', 'anycast']);
             $name = $this->string($spec['name'], "$path.name");
             if (!preg_match(self::NAME, $name)) {
                 throw new InvalidNetwork("$path.name: «{$name}» — имя должно быть DNS-меткой: строчные латинские буквы, цифры и дефис, начинается с буквы");
@@ -201,7 +207,7 @@ final class NetworkLoader
                 throw new InvalidNetwork("$path.name: узел «{$name}» уже объявлен");
             }
             $type = $this->enum($spec['type'], "$path.type", self::NODE_TYPES);
-            foreach (['routing', 'asn', 'announce', 'nat', 'firewall', 'dhcp_relay', 'routes'] as $field) {
+            foreach (['routing', 'asn', 'announce', 'nat', 'firewall', 'dhcp_relay', 'routes', 'urpf', 'bgp_import', 'rov'] as $field) {
                 if ($type !== 'router' && array_key_exists($field, $spec)) {
                     throw new InvalidNetwork("$path.$field: поле допустимо только для router");
                 }
@@ -222,7 +228,7 @@ final class NetworkLoader
             } elseif (!array_key_exists('gateway', $spec)) {
                 throw new InvalidNetwork("$path: у хоста должно быть поле «gateway» (или \"dhcp\": true)");
             }
-            foreach (['igmp_snooping', 'stp', 'stp_priority'] as $field) {
+            foreach (['igmp_snooping', 'stp', 'stp_priority', 'dhcp_snooping', 'arp_inspection'] as $field) {
                 if ($type !== 'switch' && array_key_exists($field, $spec)) {
                     throw new InvalidNetwork("$path.$field: поле допустимо только для switch");
                 }
@@ -557,6 +563,7 @@ final class NetworkLoader
                 }
                 $switch->stp = new Rstp($switch, $priority);
             }
+            $this->snooping($switch, $spec, $path);
         }
         foreach ($this->switchLinks as [$a, $b, $path]) {
             $rootA = $this->switchRoot($a->name);
@@ -567,6 +574,35 @@ final class NetworkLoader
             }
             $this->switchRoot[$rootA] = $rootB;
         }
+    }
+
+    /**
+     * "dhcp_snooping": {"trusted": ["core"]} — ответы DHCP принимаются только из портов к этим соседям;
+     * "arp_inspection": true — ARP с остальных портов сверяется с выданными по DHCP адресами.
+     *
+     * @param array<string, mixed> $spec
+     */
+    private function snooping(EthSwitch $switch, array $spec, string $path): void
+    {
+        $inspection = array_key_exists('arp_inspection', $spec) && $this->boolean($spec['arp_inspection'], "$path.arp_inspection");
+        if (!array_key_exists('dhcp_snooping', $spec)) {
+            if ($inspection) {
+                throw new InvalidNetwork("$path.arp_inspection: проверке ARP нужна таблица привязок DHCP — включите dhcp_snooping");
+            }
+
+            return;
+        }
+        $this->object($spec['dhcp_snooping'], "$path.dhcp_snooping", ['trusted']);
+        $trusted = [];
+        foreach ($this->list($spec['dhcp_snooping']['trusted'], "$path.dhcp_snooping.trusted") as $j => $name) {
+            $name = $this->string($name, "$path.dhcp_snooping.trusted[$j]");
+            $ports = array_filter($switch->ports, static fn(Port $port) => $port->link->other($port)->node->name === $name);
+            if ($ports === []) {
+                throw new InvalidNetwork("$path.dhcp_snooping.trusted[$j]: «{$name}» не подключён к коммутатору {$switch->name}");
+            }
+            array_push($trusted, ...array_values($ports));
+        }
+        $switch->snooping = new DhcpSnooping($switch, $trusted, $inspection);
     }
 
     private function switchRoot(string $name): string
@@ -726,7 +762,7 @@ final class NetworkLoader
                 throw new InvalidNetwork("$path: маршрутизатор «{$name}» не подключён ни к одному каналу");
             }
             $bgp = in_array('bgp', $protocols, true);
-            foreach (['asn', 'announce'] as $field) {
+            foreach (['asn', 'announce', 'bgp_import', 'rov'] as $field) {
                 if (!$bgp && array_key_exists($field, $spec)) {
                     throw new InvalidNetwork("$path.$field: поле используется только с протоколом bgp в routing");
                 }
@@ -749,6 +785,9 @@ final class NetworkLoader
             if (array_key_exists('firewall', $spec)) {
                 $router->firewall = $this->firewall($router, $spec['firewall'], "$path.firewall");
             }
+            foreach ($this->list($spec['urpf'] ?? [], "$path.urpf") as $j => $neighbor) {
+                $router->checkSource($this->neighborPort($router, $neighbor, "$path.urpf[$j]"));
+            }
             $announce = [];
             foreach ($this->list($spec['announce'] ?? [], "$path.announce") as $j => $cidr) {
                 $announce[] = $this->prefix($cidr, "$path.announce[$j]");
@@ -758,11 +797,69 @@ final class NetworkLoader
                     'rip' => new Rip($router),
                     'ospf' => new Ospf($router),
                     'pim' => new Pim($router),
-                    'bgp' => ($speakers[] = ['bgp' => new Bgp($router, $this->integer($spec['asn'], "$path.asn", 1, 65535), $announce), 'router' => $router])['bgp'],
+                    'bgp' => ($speakers[] = ['bgp' => $this->bgp($router, $spec, $announce, $path), 'router' => $router])['bgp'],
                 };
             }
         }
         $this->peerBgp($speakers);
+    }
+
+    /**
+     * BGP с защитой приёма: "bgp_import": {"rogue": ["10.66.0.0/24"]} — от соседа rogue только
+     * префиксы внутри перечисленных; "rov": true — проверка происхождения по ROA из поля roa.
+     *
+     * @param array<string, mixed> $spec
+     * @param list<array{0: int, 1: int}> $announce
+     */
+    private function bgp(IpNode $router, array $spec, array $announce, string $path): Bgp
+    {
+        $bgp = new Bgp($router, $this->integer($spec['asn'], "$path.asn", 1, 65535), $announce);
+        if (array_key_exists('bgp_import', $spec)) {
+            if (!is_array($spec['bgp_import']) || array_is_list($spec['bgp_import'])) {
+                throw new InvalidNetwork("$path.bgp_import: ожидается объект «сосед → список разрешённых префиксов»");
+            }
+            foreach ($spec['bgp_import'] as $neighbor => $prefixes) {
+                $at = "$path.bgp_import.$neighbor";
+                $port = $this->neighborPort($router, (string) $neighbor, $at);
+                if ($port->link->other($port)->node->type !== 'router') {
+                    throw new InvalidNetwork("$at: фильтр префиксов ставится на сессию eBGP с маршрутизатором");
+                }
+                $allowed = [];
+                foreach ($this->list($prefixes, $at) as $j => $cidr) {
+                    $allowed[] = $this->prefix($cidr, "{$at}[$j]");
+                }
+                $bgp->filterImports($port, $allowed);
+            }
+        }
+        if (array_key_exists('rov', $spec) && $this->boolean($spec['rov'], "$path.rov")) {
+            $bgp->validateOrigins($this->roas);
+        }
+
+        return $bgp;
+    }
+
+    /**
+     * "roa": [{"prefix": "10.3.0.0/24", "asn": 65003, "max_length": 24}] — записи RPKI: какая AS
+     * вправе объявлять префикс и до какой длины его можно дробить.
+     *
+     * @return list<array{network: int, prefix: int, asn: int, maxLength: int}>
+     */
+    private function roas(mixed $specs): array
+    {
+        $roas = [];
+        foreach ($this->list($specs, 'roa') as $i => $spec) {
+            $path = "roa[$i]";
+            $this->object($spec, $path, ['prefix', 'asn'], ['max_length']);
+            [$network, $prefix] = $this->prefix($spec['prefix'], "$path.prefix");
+            $roas[] = [
+                'network' => $network,
+                'prefix' => $prefix,
+                'asn' => $this->integer($spec['asn'], "$path.asn", 1, 65535),
+                'maxLength' => array_key_exists('max_length', $spec) ? $this->integer($spec['max_length'], "$path.max_length", $prefix, 32) : $prefix,
+            ];
+        }
+
+        return $roas;
     }
 
     /** Статический маршрут из описания: {"to": "10.2.0.0/24", "via": "192.168.100.2"} или "via": "null0". */
@@ -816,7 +913,7 @@ final class NetworkLoader
         $rules = [];
         foreach ($this->list($spec['rules'], "$path.rules") as $j => $rule) {
             $at = "$path.rules[$j]";
-            $this->object($rule, $at, ['action'], ['protocol', 'src', 'dst', 'port', 'icmp', 'in', 'out', 'state']);
+            $this->object($rule, $at, ['action'], ['protocol', 'src', 'dst', 'port', 'icmp', 'in', 'out', 'state', 'limit']);
             $parsed = [
                 'action' => $this->enum($rule['action'], "$at.action", Firewall::ACTIONS),
                 'protocol' => isset($rule['protocol']) ? $this->enum($rule['protocol'], "$at.protocol", Firewall::PROTOCOLS) : null,
@@ -827,6 +924,7 @@ final class NetworkLoader
                 'in' => isset($rule['in']) ? $this->neighborPort($router, $rule['in'], "$at.in") : null,
                 'out' => isset($rule['out']) ? $this->neighborPort($router, $rule['out'], "$at.out") : null,
                 'state' => isset($rule['state']) ? $this->enum($rule['state'], "$at.state", Firewall::STATES) : null,
+                'limit' => isset($rule['limit']) ? $this->integer($rule['limit'], "$at.limit", 1, 100_000) : null,
             ];
             if ($parsed['port'] !== null && !in_array($parsed['protocol'], ['tcp', 'udp'], true)) {
                 throw new InvalidNetwork("$at.port: порт проверяется только для protocol tcp или udp");
@@ -847,6 +945,9 @@ final class NetworkLoader
             }
             if ($parsed['port'] !== null) {
                 $text[] = "порт {$parsed['port']}";
+            }
+            if ($parsed['limit'] !== null) {
+                $text[] = "сверх {$parsed['limit']}/с с адреса";
             }
             foreach (['in' => 'из', 'out' => 'в'] as $field => $word) {
                 if ($parsed[$field] !== null) {
@@ -1302,8 +1403,12 @@ final class NetworkLoader
     private function tcpSettings(mixed $spec, string $path): TcpSettings
     {
         $flags = ['sack' => 'sack', 'window_scale' => 'windowScale', 'timestamps' => 'timestamps', 'delayed_ack' => 'delayedAck', 'nagle' => 'nagle'];
-        $this->object($spec, $path, [], ['congestion', ...array_keys($flags)]);
+        $flags['syncookies'] = 'syncookies';
+        $this->object($spec, $path, [], ['congestion', 'backlog', ...array_keys($flags)]);
         $arguments = [];
+        if (array_key_exists('backlog', $spec)) {
+            $arguments['backlog'] = $this->integer($spec['backlog'], "$path.backlog", 1, 65_535);
+        }
         if (array_key_exists('congestion', $spec)) {
             $arguments['congestion'] = $this->enum($spec['congestion'], "$path.congestion", TcpSettings::CONGESTION);
         }

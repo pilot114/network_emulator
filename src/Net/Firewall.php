@@ -21,7 +21,12 @@ use Oleg\NetworkEmulator\Proto\Ipv6;
  * разговоров в обе стороны, а также ICMP-ошибки о них (related) — так строится stateful-фильтр
  * «изнутри можно всё, снаружи — только ответы».
  *
- * @phpstan-type Rule array{action: string, protocol: ?string, src: ?array{0: string, 1: int}, dst: ?array{0: string, 1: int}, port: ?int, icmp: ?string, in: ?Port, out: ?Port, state: ?string, text: string}
+ * Условие limit — ограничение частоты по адресу отправителя (как hashlimit в iptables): правило
+ * срабатывает на пакеты сверх N в секунду с одного адреса, а первые N в секунду проходят к
+ * следующим правилам. Перед правилами, разрешающими сервисы, оно отсекает сканирование портов
+ * и лавину новых соединений, не мешая обычному клиенту.
+ *
+ * @phpstan-type Rule array{action: string, protocol: ?string, src: ?array{0: string, 1: int}, dst: ?array{0: string, 1: int}, port: ?int, icmp: ?string, in: ?Port, out: ?Port, state: ?string, limit: ?int, text: string}
  */
 final class Firewall
 {
@@ -33,12 +38,14 @@ final class Firewall
 
     /** @var array<string, float> разговор → когда запись истекает */
     private array $flows = [];
-    /** @var array<int, array{until: float, count: int}> правило → подавление журнала */
-    private array $logged = [];
+    /** @var array<string, array{tokens: float, at: float}> «правило|адрес» → корзина токенов условия limit */
+    private array $buckets = [];
+    private readonly LogThrottle $journal;
 
     /** @param list<Rule> $rules */
     public function __construct(private readonly IpNode $router, private readonly array $rules, public readonly string $default)
     {
+        $this->journal = new LogThrottle($router);
     }
 
     public function describe(): string
@@ -55,7 +62,7 @@ final class Firewall
         $action = $this->default;
         $matched = null;
         foreach ($this->rules as $index => $rule) {
-            if ($this->matches($rule, $packet, $in, $out, $established)) {
+            if ($this->matches($rule, $packet, $in, $out, $established) && ($rule['limit'] === null || $this->overLimit($index, $rule['limit'], $packet->src, $now))) {
                 [$action, $matched] = [$rule['action'], $index];
                 break;
             }
@@ -92,6 +99,21 @@ final class Firewall
             && ($rule['dst'] === null || self::inPrefix($packet->dst, $rule['dst']))
             && ($rule['port'] === null || (in_array($packet->protocol, [Ipv4::TCP, Ipv4::UDP], true) && strlen($packet->payload) >= 4 && unpack('n', $packet->payload, 2)[1] === $rule['port']))
             && ($rule['icmp'] === null || ($packet->protocol === $icmpProtocol && self::icmpType($packet) === $rule['icmp']));
+    }
+
+    /**
+     * Корзина токенов на адрес отправителя: N токенов, пополнение N в секунду. Пакет, которому
+     * токена не хватило, превышает предел — и правило срабатывает.
+     */
+    private function overLimit(int $rule, int $limit, string $source, float $now): bool
+    {
+        $key = "$rule|$source";
+        $bucket = $this->buckets[$key] ?? ['tokens' => (float) $limit, 'at' => $now];
+        $tokens = min((float) $limit, $bucket['tokens'] + ($now - $bucket['at']) * $limit);
+        $over = $tokens < 1.0;
+        $this->buckets[$key] = ['tokens' => $over ? $tokens : $tokens - 1.0, 'at' => $now];
+
+        return $over;
     }
 
     /** ICMP-ошибка о пакете известного разговора. */
@@ -169,23 +191,15 @@ final class Firewall
     /** Журнал отбрасываний: по каждому правилу не чаще раза в секунду, с числом пропущенных. */
     private function log(?int $rule, string $action, Ipv4|Ipv6 $packet): void
     {
-        $key = $rule ?? -1;
-        $now = $this->router->sim->now();
-        $state = &$this->logged[$key];
-        $state ??= ['until' => -INF, 'count' => 0];
-        if ($now < $state['until']) {
-            $state['count']++;
+        $this->journal->log((string) ($rule ?? -1), function () use ($rule, $action, $packet): string {
+            $reason = $rule === null ? "политика по умолчанию: {$this->default}" : 'правило ' . ($rule + 1) . ": {$this->rules[$rule]['text']}";
+            $kind = self::icmpType($packet) ?? match ($packet->protocol) {
+                Ipv4::TCP => 'TCP',
+                Ipv4::UDP => 'UDP',
+                default => "протокол {$packet->protocol}",
+            };
 
-            return;
-        }
-        $more = $state['count'] > 0 ? " (и ещё {$state['count']} за секунду до этого)" : '';
-        $state = ['until' => $now + 1.0, 'count' => 0];
-        $reason = $rule === null ? "политика по умолчанию: {$this->default}" : "правило " . ($rule + 1) . ": {$this->rules[$rule]['text']}";
-        $kind = self::icmpType($packet) ?? match ($packet->protocol) {
-            Ipv4::TCP => 'TCP',
-            Ipv4::UDP => 'UDP',
-            default => "протокол {$packet->protocol}",
-        };
-        $this->router->log("межсетевой экран: $action $kind {$packet->src} → {$packet->dst} ($reason)$more");
+            return "межсетевой экран: $action $kind {$packet->src} → {$packet->dst} ($reason)";
+        });
     }
 }

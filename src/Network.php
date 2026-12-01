@@ -25,7 +25,7 @@ final class Network
      * @param list<array<string, mixed>> $traffic действия: at, from (IpNode), type, to и поля своего типа
      * @param list<array{at: float, type: string, link: ?Link, node: ?Node, changes: array<string, mixed>}> $events
      * @param ?float $until срок моделирования, с; null — пока не завершится весь трафик
-     * @param ?array{title: string, text: list<string>, watch: list<array{at: ?float, text: string}>} $about
+     * @param ?array{title: string, text: list<string>, watch: list<array{at: ?float, text: string, filter: ?string}>} $about
      *        объяснение сценария для человека: что происходит и на что смотреть
      */
     public function __construct(

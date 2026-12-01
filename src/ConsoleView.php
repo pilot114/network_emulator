@@ -79,6 +79,9 @@ final class ConsoleView
                 foreach ($network->about['watch'] as $item) {
                     $at = $item['at'] === null ? '•' : sprintf('%.3f с', $item['at']);
                     echo '  ', mb_str_pad($at, 9, ' ', STR_PAD_LEFT), '  ', $item['text'], "\n";
+                    if ($item['filter'] !== null) {
+                        echo str_repeat(' ', 13), 'Wireshark: ', $this->paint($item['filter'], '36'), "\n";
+                    }
                 }
                 echo "\n";
             }
@@ -105,9 +108,9 @@ final class ConsoleView
                         );
                     }
                 }
-                foreach ($node->features() as $feature) {
-                    echo "    $feature\n";
-                }
+            }
+            foreach ($node->features() as $feature) {
+                echo "    $feature\n";
             }
         }
         echo "\n", $this->paint('Сценарий трафика', '1'), "\n";

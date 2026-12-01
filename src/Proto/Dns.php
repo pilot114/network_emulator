@@ -62,6 +62,18 @@ final class Dns
         return null;
     }
 
+    /** Адрес из ответа, относящийся именно к имени $name; записи о других именах не в счёт. */
+    public function addressFor(string $name): ?string
+    {
+        foreach ($this->answers as $record) {
+            if ($record['type'] === $this->type && $record['type'] !== self::TYPE_NS && strcasecmp(rtrim($record['name'], '.'), $name) === 0) {
+                return $record['data'];
+            }
+        }
+
+        return null;
+    }
+
     public function ttl(): int
     {
         return $this->answers[0]['ttl'] ?? 0;
