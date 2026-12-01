@@ -1,0 +1,50 @@
+{
+  "about": {
+    "title": "DHCP и ретрансляция в филиал",
+    "text": [
+      "Компьютеры hq-pc, branch-pc1 и branch-pc2 подключаются без адресов и получают их по DHCP. Сервер один — infra в центральном офисе. У него два пула: для офиса с арендой на 10 минут и для филиала на три адреса с арендой на 60 с.",
+      "В офисе всё просто: hq-pc рассылает широковещательный DISCOVER, infra слышит его в той же сети и отвечает. Обмен DISCOVER → OFFER → REQUEST → ACK занимает доли миллисекунды.",
+      "Широковещание не проходит через маршрутизаторы, поэтому без помощи филиал остался бы без адресов. Маршрутизатор branch работает ретранслятором (DHCP relay): принимает широковещательный запрос, вписывает в поле giaddr адрес своей сети 10.1.0.1 и пересылает запрос на infra уже адресно, по каналу с задержкой 15 мс. По giaddr сервер выбирает пул филиала. Поэтому филиал получает адреса примерно на 90 мс позже офиса.",
+      "Аренда в филиале короткая, и клиенты продлевают её в середине срока, раз в 30 с. На 40-й секунде branch-pc2 выключают, на 45-й включают снова. После загрузки он просит прежний адрес и получает его: аренда ещё не истекла."
+    ],
+    "watch": [
+      {"at": 0, "text": "DHCP в офисе: широковещательные DISCOVER и REQUEST от hq-pc."},
+      {"at": 0.045, "text": "Запрос из филиала на канале branch—core идёт уже адресно, от 172.16.0.2 к 10.0.0.10, с пометкой «через ретранслятор 10.1.0.1»."},
+      {"at": 2, "text": "branch-pc1 открывает страницу на infra: шлюз и DNS, полученные по DHCP, работают."},
+      {"at": 30, "text": "Продление аренды: адресные REQUEST и ACK, без широковещания и без DISCOVER."},
+      {"at": 45, "text": "branch-pc2 включён и снова проходит DHCP. Он получает прежний адрес 10.1.0.51."}
+    ]
+  },
+  "nodes": [
+    {"name": "core", "type": "router"},
+    {"name": "branch", "type": "router", "dhcp_relay": "10.0.0.10"},
+    {"name": "sw0", "type": "switch"},
+    {"name": "sw1", "type": "switch"},
+    {"name": "infra", "type": "host", "gateway": "10.0.0.1", "dns": "10.0.0.10", "services": ["dhcp", "dns", "http"],
+     "dhcp_pools": [
+       {"network": "10.0.0.0/24", "range": ["10.0.0.100", "10.0.0.199"], "gateway": "10.0.0.1", "dns": "10.0.0.10", "lease": 600},
+       {"network": "10.1.0.0/24", "range": ["10.1.0.50", "10.1.0.52"], "gateway": "10.1.0.1", "dns": "10.0.0.10", "lease": 60}
+     ]},
+    {"name": "hq-pc", "type": "host", "dhcp": true},
+    {"name": "branch-pc1", "type": "host", "dhcp": true},
+    {"name": "branch-pc2", "type": "host", "dhcp": true}
+  ],
+  "links": [
+    {"a": "core", "a_ip": "10.0.0.1/24", "b": "sw0", "medium": "copper", "delay_ms": 0.1, "noise": 0},
+    {"a": "infra", "a_ip": "10.0.0.10/24", "b": "sw0", "medium": "copper", "delay_ms": 0.1, "noise": 0},
+    {"a": "hq-pc", "b": "sw0", "medium": "copper", "delay_ms": 0.1, "noise": 0},
+    {"a": "core", "a_ip": "172.16.0.1/30", "b": "branch", "b_ip": "172.16.0.2/30", "medium": "copper", "delay_ms": 15, "noise": 0},
+    {"a": "branch", "a_ip": "10.1.0.1/24", "b": "sw1", "medium": "copper", "delay_ms": 0.1, "noise": 0},
+    {"a": "branch-pc1", "b": "sw1", "medium": "copper", "delay_ms": 0.1, "noise": 0},
+    {"a": "branch-pc2", "b": "sw1", "medium": "copper", "delay_ms": 0.1, "noise": 0}
+  ],
+  "traffic": [
+    {"at": 2, "from": "branch-pc1", "type": "http", "to": "infra", "path": "/"},
+    {"at": 2, "from": "hq-pc", "type": "ping", "to": "infra", "count": 2}
+  ],
+  "events": [
+    {"at": 40, "type": "node_down", "node": "branch-pc2"},
+    {"at": 45, "type": "node_up", "node": "branch-pc2"}
+  ],
+  "until": 80
+}

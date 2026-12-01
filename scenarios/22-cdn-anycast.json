@@ -1,0 +1,51 @@
+{
+  "about": {
+    "title": "CDN: anycast, geo-DNS и кэш",
+    "text": [
+      "Сервер-источник origin стоит в ядре сети, далеко от пользователей: 40 мс до Европы и 90 мс до Азии. Чтобы пользователи не ходили так далеко, в каждом регионе есть узел CDN — кэширующий прокси edge-eu или edge-asia.",
+      "К ближайшему узлу пользователей ведут два приёма. Первый — anycast: у DNS-серверов dns-eu и dns-asia общий адрес 192.0.2.53, и маршрутизация доставляет запрос к ближайшему из них. traceroute из Парижа и из Токио к одному и тому же адресу заканчивается за два хопа, но на разных серверах. Второй — geo-DNS: на имя video каждый DNS-сервер отвечает адресом узла CDN, ближайшего к спрашивающему.",
+      "paris первым запрашивает файл. В кэше edge-eu его нет (MISS), и узел сначала сам качает файл с origin по медленному каналу, а потом отдаёт — около 10 Мбит/с. Через секунду berlin запрашивает тот же файл, теперь он в кэше (HIT), и загрузка идёт с соседнего узла на 78 Мбит/с. У tokyo кэш edge-asia пока пуст: снова MISS и долгая загрузка через канал с задержкой 90 мс."
+    ],
+    "watch": [
+      {"at": 1, "text": "traceroute к 192.0.2.53 из paris и tokyo: адрес один, а отвечают разные серверы."},
+      {"at": 3, "text": "paris спрашивает video, и dns-eu возвращает адрес edge-eu. Затем edge-eu идёт за файлом к origin."},
+      {"at": 4, "text": "berlin получает тот же файл из кэша edge-eu — сравните скорость с paris. tokyo в это время ждёт загрузку с origin."}
+    ]
+  },
+  "nodes": [
+    {"name": "core", "type": "router"},
+    {"name": "eu", "type": "router"},
+    {"name": "asia", "type": "router"},
+    {"name": "origin", "type": "host", "gateway": "10.0.0.1", "services": ["http"]},
+    {"name": "dns-eu", "type": "host", "gateway": "10.1.0.1", "services": ["dns"], "anycast": "192.0.2.53", "geo": {"video": ["edge-eu", "edge-asia"]}},
+    {"name": "dns-asia", "type": "host", "gateway": "10.2.0.1", "services": ["dns"], "anycast": "192.0.2.53", "geo": {"video": ["edge-eu", "edge-asia"]}},
+    {"name": "edge-eu", "type": "host", "gateway": "10.1.0.1", "dns": "192.0.2.53", "services": ["cdn"], "origin": "origin"},
+    {"name": "edge-asia", "type": "host", "gateway": "10.2.0.1", "dns": "192.0.2.53", "services": ["cdn"], "origin": "origin"},
+    {"name": "sw-eu", "type": "switch"},
+    {"name": "sw-asia", "type": "switch"},
+    {"name": "paris", "type": "host", "gateway": "10.1.0.1", "dns": "192.0.2.53"},
+    {"name": "berlin", "type": "host", "gateway": "10.1.0.1", "dns": "192.0.2.53"},
+    {"name": "tokyo", "type": "host", "gateway": "10.2.0.1", "dns": "192.0.2.53"}
+  ],
+  "links": [
+    {"a": "origin", "a_ip": "10.0.0.10/24", "b": "core", "b_ip": "10.0.0.1/24", "medium": "fiber", "delay_ms": 0.1, "noise": 0},
+    {"a": "core", "a_ip": "172.16.0.1/30", "b": "eu", "b_ip": "172.16.0.2/30", "medium": "fiber", "delay_ms": 40, "noise": 0},
+    {"a": "core", "a_ip": "172.16.0.5/30", "b": "asia", "b_ip": "172.16.0.6/30", "medium": "fiber", "delay_ms": 90, "noise": 0},
+    {"a": "eu", "a_ip": "10.1.0.1/24", "b": "sw-eu", "medium": "fiber", "delay_ms": 1, "noise": 0},
+    {"a": "asia", "a_ip": "10.2.0.1/24", "b": "sw-asia", "medium": "fiber", "delay_ms": 1, "noise": 0},
+    {"a": "dns-eu", "a_ip": "10.1.0.53/24", "b": "sw-eu", "medium": "fiber", "delay_ms": 0.1, "noise": 0},
+    {"a": "dns-asia", "a_ip": "10.2.0.53/24", "b": "sw-asia", "medium": "fiber", "delay_ms": 0.1, "noise": 0},
+    {"a": "edge-eu", "a_ip": "10.1.0.80/24", "b": "sw-eu", "medium": "fiber", "delay_ms": 0.1, "noise": 0},
+    {"a": "edge-asia", "a_ip": "10.2.0.80/24", "b": "sw-asia", "medium": "fiber", "delay_ms": 0.1, "noise": 0},
+    {"a": "paris", "a_ip": "10.1.0.11/24", "b": "sw-eu", "medium": "copper", "delay_ms": 2, "noise": 0},
+    {"a": "berlin", "a_ip": "10.1.0.12/24", "b": "sw-eu", "medium": "copper", "delay_ms": 3, "noise": 0},
+    {"a": "tokyo", "a_ip": "10.2.0.11/24", "b": "sw-asia", "medium": "copper", "delay_ms": 2, "noise": 0}
+  ],
+  "traffic": [
+    {"at": 1, "from": "paris", "type": "traceroute", "to": "192.0.2.53"},
+    {"at": 1, "from": "tokyo", "type": "traceroute", "to": "192.0.2.53"},
+    {"at": 3, "from": "paris", "type": "http", "to": "video", "path": "/bytes/1000000"},
+    {"at": 4, "from": "berlin", "type": "http", "to": "video", "path": "/bytes/1000000"},
+    {"at": 4, "from": "tokyo", "type": "http", "to": "video", "path": "/bytes/1000000"}
+  ]
+}

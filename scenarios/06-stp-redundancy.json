@@ -1,0 +1,47 @@
+{
+  "about": {
+    "title": "Резервные связи и RSTP",
+    "text": [
+      "Идея та же, что в кольце из предыдущего сценария, — резервные связи между коммутаторами, — но теперь коммутаторы работают по RSTP (802.1w). Здесь два ядра, core1 и core2, и два коммутатора доступа, каждый из которых подключён к обоим ядрам. Петель в такой схеме несколько.",
+      "При старте коммутаторы обмениваются кадрами BPDU и выбирают корень: им становится core1 с наименьшим приоритетом 4096. Каждый коммутатор оставляет один корневой порт, ближайший к корню. Лишние порты (у access1 и access2 это порты к core2) становятся запасными и блокируются. Получается дерево без петель, и шторма нет.",
+      "pc1 раз в секунду пингует srv, а на 2-й секунде pc2 быстро скачивает с srv 2 МБ. Весь трафик идёт через core1, каналы к core2 молчат. На 4,5 с канал core1—access1 отключается. Запасной порт access1 к core2 сразу становится корневым и начинает пересылать, без ожидания таймеров. Трафик к srv теперь идёт в обход через core2: RTT растёт с 0,84 до 1,05 мс, но ни один ping не теряется. На 8,5 с канал возвращается, и дерево перестраивается обратно."
+    ],
+    "watch": [
+      {"at": 0, "text": "Обмен BPDU (протокол STP): коммутаторы выбирают корень и блокируют запасные порты."},
+      {"at": 2, "text": "pc2 скачивает файл. Поток идёт через core1, а по каналам к core2 проходят только редкие BPDU."},
+      {"at": 4.5, "text": "Канал core1—access1 отключается, и запасной порт access1 к core2 сразу начинает пересылать."},
+      {"at": 5, "text": "Ping идёт в обход: его кадры видны на канале core2—access1."},
+      {"at": 8.5, "text": "Канал вернулся: трафик снова идёт через core1, а порт access1 к core2 опять заблокирован."}
+    ]
+  },
+  "nodes": [
+    {"name": "core1", "type": "switch", "stp": true, "stp_priority": 4096},
+    {"name": "core2", "type": "switch", "stp": true, "stp_priority": 8192},
+    {"name": "access1", "type": "switch", "stp": true},
+    {"name": "access2", "type": "switch", "stp": true},
+    {"name": "r1", "type": "router"},
+    {"name": "srv", "type": "host", "gateway": "10.0.0.1", "dns": "10.0.0.10", "services": ["dns", "http"]},
+    {"name": "pc1", "type": "host", "gateway": "10.0.0.1", "dns": "10.0.0.10"},
+    {"name": "pc2", "type": "host", "gateway": "10.0.0.1", "dns": "10.0.0.10"}
+  ],
+  "links": [
+    {"a": "core1", "b": "core2", "medium": "fiber", "delay_ms": 0.1, "noise": 0},
+    {"a": "core1", "b": "access1", "medium": "fiber", "delay_ms": 0.1, "noise": 0},
+    {"a": "core2", "b": "access1", "medium": "fiber", "delay_ms": 0.1, "noise": 0},
+    {"a": "core1", "b": "access2", "medium": "fiber", "delay_ms": 0.1, "noise": 0},
+    {"a": "core2", "b": "access2", "medium": "fiber", "delay_ms": 0.1, "noise": 0},
+    {"a": "r1", "a_ip": "10.0.0.1/24", "b": "core1", "medium": "fiber", "delay_ms": 0.1, "noise": 0},
+    {"a": "srv", "a_ip": "10.0.0.10/24", "b": "access1", "medium": "copper", "delay_ms": 0.1, "noise": 0},
+    {"a": "pc1", "a_ip": "10.0.0.11/24", "b": "access2", "medium": "copper", "delay_ms": 0.1, "noise": 0},
+    {"a": "pc2", "a_ip": "10.0.0.12/24", "b": "access2", "medium": "copper", "delay_ms": 0.1, "noise": 0}
+  ],
+  "traffic": [
+    {"at": 1, "from": "pc1", "type": "ping", "to": "srv", "count": 10},
+    {"at": 2, "from": "pc2", "type": "http", "to": "srv", "path": "/bytes/2000000"}
+  ],
+  "events": [
+    {"at": 4.5, "type": "link_down", "link": ["core1", "access1"]},
+    {"at": 8.5, "type": "link_up", "link": ["core1", "access1"]}
+  ],
+  "until": 13
+}

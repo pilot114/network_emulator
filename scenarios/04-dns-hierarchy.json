@@ -1,0 +1,46 @@
+{
+  "about": {
+    "title": "Иерархия DNS и рекурсивный резолвер",
+    "text": [
+      "Имена здесь устроены как в интернете. Корневой сервер root отвечает за зону «.», ns-example — за example, ns-corp — за corp.example. Адресов узлов corp.example ни корень, ни ns-example не знают: они знают только, кто отвечает за зону уровнем ниже. Поэтому ноутбук laptop спрашивает не их, а рекурсивный резолвер resolver. Тот проходит иерархию сверху вниз и запоминает ответы.",
+      "Первый запрос — www.corp.example. Резолвер спрашивает корень и получает отсылку к ns-example, у ns-example получает отсылку к ns-corp, и только ns-corp возвращает адрес. Получается три запроса, причём каналы к корню и к ns-example медленные (20 и 10 мс). Так видна цена пустого кэша.",
+      "Дальше работает кэш. Повторный запрос www.corp.example резолвер отдаёт сразу, ничего не спрашивая. Для mail.corp.example он уже знает, кто отвечает за corp.example, и спрашивает ns-corp напрямую: один запрос вместо трёх. На несуществующее имя ns-corp отвечает NXDOMAIN, и ping сообщает, что имя не найдено.",
+      "Короткие имена (www, mail, nonexistent) ноутбук дополняет своим доменом corp.example. Это search domain, как в /etc/resolv.conf."
+    ],
+    "watch": [
+      {"at": 1, "text": "Пустой кэш: resolver по очереди спрашивает root, ns-example и ns-corp. В ответе корня не адрес, а отсылка к серверу зоны example."},
+      {"at": 3, "text": "Повторный запрос www.corp.example: резолвер отвечает из кэша, наружу запросов нет."},
+      {"at": 5, "text": "mail.corp.example: один запрос сразу к ns-corp, потому что делегирование тоже закэшировано."},
+      {"at": 7, "text": "nonexistent.corp.example: ответ NXDOMAIN, и ping даже не начинается."}
+    ]
+  },
+  "nodes": [
+    {"name": "isp", "type": "router"},
+    {"name": "sw-core", "type": "switch"},
+    {"name": "sw-corp", "type": "switch"},
+    {"name": "root", "type": "host", "gateway": "198.51.100.1", "services": ["dns"], "zone": "."},
+    {"name": "ns-example", "type": "host", "gateway": "198.51.100.1", "services": ["dns"], "zone": "example", "domain": "example"},
+    {"name": "ns-corp", "type": "host", "gateway": "10.10.0.1", "services": ["dns"], "zone": "corp.example", "domain": "corp.example"},
+    {"name": "resolver", "type": "host", "gateway": "198.51.100.1", "services": ["resolver"], "domain": "example"},
+    {"name": "www", "type": "host", "gateway": "10.10.0.1", "dns": "198.51.100.30", "domain": "corp.example", "services": ["http"]},
+    {"name": "mail", "type": "host", "gateway": "10.10.0.1", "dns": "198.51.100.30", "domain": "corp.example"},
+    {"name": "laptop", "type": "host", "gateway": "10.20.0.1", "dns": "198.51.100.30", "domain": "corp.example"}
+  ],
+  "links": [
+    {"a": "isp", "a_ip": "198.51.100.1/24", "b": "sw-core", "medium": "fiber", "delay_ms": 0.2, "noise": 0},
+    {"a": "root", "a_ip": "198.51.100.10/24", "b": "sw-core", "medium": "fiber", "delay_ms": 20, "noise": 0},
+    {"a": "ns-example", "a_ip": "198.51.100.20/24", "b": "sw-core", "medium": "fiber", "delay_ms": 10, "noise": 0},
+    {"a": "resolver", "a_ip": "198.51.100.30/24", "b": "sw-core", "medium": "fiber", "delay_ms": 0.2, "noise": 0},
+    {"a": "isp", "a_ip": "10.10.0.1/24", "b": "sw-corp", "medium": "copper", "delay_ms": 5, "noise": 0},
+    {"a": "ns-corp", "a_ip": "10.10.0.53/24", "b": "sw-corp", "medium": "copper", "delay_ms": 0.1, "noise": 0},
+    {"a": "www", "a_ip": "10.10.0.80/24", "b": "sw-corp", "medium": "copper", "delay_ms": 0.1, "noise": 0},
+    {"a": "mail", "a_ip": "10.10.0.25/24", "b": "sw-corp", "medium": "copper", "delay_ms": 0.1, "noise": 0},
+    {"a": "laptop", "a_ip": "10.20.0.10/24", "b": "isp", "b_ip": "10.20.0.1/24", "medium": "copper", "delay_ms": 3, "noise": 0}
+  ],
+  "traffic": [
+    {"at": 1, "from": "laptop", "type": "http", "to": "www", "path": "/"},
+    {"at": 3, "from": "laptop", "type": "ping", "to": "www.corp.example", "count": 1},
+    {"at": 5, "from": "laptop", "type": "ping", "to": "mail", "count": 1},
+    {"at": 7, "from": "laptop", "type": "ping", "to": "nonexistent", "count": 1}
+  ]
+}

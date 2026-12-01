@@ -1,0 +1,449 @@
+{
+  "about": {
+    "title": "Кольцо автономных систем",
+    "text": [
+      "Четыре автономные системы соединены в кольцо. В каждой два маршрутизатора с OSPF и iBGP и своя сеть с сервером и клиентами, а на стыках между AS работает eBGP. Маршрутизация здесь двухуровневая: OSPF внутри AS и BGP между ними. Это самая сложная сеть из всех.",
+      "Сходимость идёт в два этапа. Сначала поднимаются OSPF и eBGP-сессии на стыках, и пограничные маршрутизаторы узнают сети соседних AS. Около 2-й секунды устанавливаются iBGP-сессии внутри AS, маршруты расходятся по кольцу, и каждый маршрутизатор выбирает лучший путь по длине AS_PATH. До противоположной AS по кольцу ведут два пути одинаковой длины, и выбор решает Router ID соседа.",
+      "Эту сеть создала команда generate --topology=multi-as. Трафик начинается после 6-й секунды, когда всё уже сошлось: ping, страницы, трансляция и BitTorrent с трекером на srv3 в AS 65003. Задержка на каждом стыке между AS — 11–16 мс, поэтому RTT до соседней AS около 35 мс."
+    ],
+    "watch": [
+      {"at": 0.1, "text": "eBGP-сессии на стыках между AS: TCP 179, OPEN, UPDATE."},
+      {"at": 2.04, "text": "iBGP-сессии внутри AS: маршруты к удалённым сетям расходятся по кольцу."},
+      {"at": 6.36, "text": "Начало трафика: ping внутри AS 65002 с RTT меньше миллисекунды."},
+      {"at": 6.84, "text": "srv3 пингует pc2 в соседней AS: RTT 35 мс."},
+      {"at": 8.43, "text": "Рой BitTorrent: пиры из разных AS находят друг друга через трекер на srv3."}
+    ]
+  },
+    "nodes": [
+        {
+            "name": "as1a",
+            "type": "router",
+            "routing": [
+                "ospf",
+                "bgp"
+            ],
+            "asn": 65001
+        },
+        {
+            "name": "as1b",
+            "type": "router",
+            "routing": [
+                "ospf",
+                "bgp"
+            ],
+            "asn": 65001
+        },
+        {
+            "name": "sw1",
+            "type": "switch"
+        },
+        {
+            "name": "as2a",
+            "type": "router",
+            "routing": [
+                "ospf",
+                "bgp"
+            ],
+            "asn": 65002
+        },
+        {
+            "name": "as2b",
+            "type": "router",
+            "routing": [
+                "ospf",
+                "bgp"
+            ],
+            "asn": 65002
+        },
+        {
+            "name": "sw2",
+            "type": "switch"
+        },
+        {
+            "name": "as3a",
+            "type": "router",
+            "routing": [
+                "ospf",
+                "bgp"
+            ],
+            "asn": 65003
+        },
+        {
+            "name": "as3b",
+            "type": "router",
+            "routing": [
+                "ospf",
+                "bgp"
+            ],
+            "asn": 65003
+        },
+        {
+            "name": "sw3",
+            "type": "switch"
+        },
+        {
+            "name": "as4a",
+            "type": "router",
+            "routing": [
+                "ospf",
+                "bgp"
+            ],
+            "asn": 65004
+        },
+        {
+            "name": "as4b",
+            "type": "router",
+            "routing": [
+                "ospf",
+                "bgp"
+            ],
+            "asn": 65004
+        },
+        {
+            "name": "sw4",
+            "type": "switch"
+        },
+        {
+            "name": "srv1",
+            "type": "host",
+            "gateway": "10.1.0.1",
+            "dns": "10.1.0.10",
+            "services": [
+                "dns",
+                "http",
+                "stream",
+                "torrent"
+            ]
+        },
+        {
+            "name": "srv2",
+            "type": "host",
+            "gateway": "10.2.0.1",
+            "dns": "10.1.0.10",
+            "services": [
+                "http",
+                "stream",
+                "torrent"
+            ]
+        },
+        {
+            "name": "srv3",
+            "type": "host",
+            "gateway": "10.3.0.1",
+            "dns": "10.1.0.10",
+            "services": [
+                "http",
+                "stream",
+                "torrent"
+            ]
+        },
+        {
+            "name": "srv4",
+            "type": "host",
+            "gateway": "10.4.0.1",
+            "dns": "10.1.0.10",
+            "services": [
+                "http",
+                "stream",
+                "torrent"
+            ]
+        },
+        {
+            "name": "pc1",
+            "type": "host",
+            "gateway": "10.1.0.1",
+            "dns": "10.1.0.10"
+        },
+        {
+            "name": "pc2",
+            "type": "host",
+            "gateway": "10.2.0.1",
+            "dns": "10.1.0.10"
+        },
+        {
+            "name": "pc3",
+            "type": "host",
+            "gateway": "10.3.0.1",
+            "dns": "10.1.0.10"
+        },
+        {
+            "name": "pc4",
+            "type": "host",
+            "gateway": "10.4.0.1",
+            "dns": "10.1.0.10"
+        },
+        {
+            "name": "pc5",
+            "type": "host",
+            "gateway": "10.1.0.1",
+            "dns": "10.1.0.10"
+        },
+        {
+            "name": "pc6",
+            "type": "host",
+            "gateway": "10.2.0.1",
+            "dns": "10.1.0.10"
+        }
+    ],
+    "links": [
+        {
+            "a": "as1a",
+            "a_ip": "172.16.0.1/30",
+            "b": "as1b",
+            "b_ip": "172.16.0.2/30",
+            "medium": "fiber",
+            "delay_ms": 1.2,
+            "noise": 4.5e-9
+        },
+        {
+            "a": "as1a",
+            "a_ip": "10.1.0.1/24",
+            "b": "sw1",
+            "medium": "copper",
+            "delay_ms": 0.1,
+            "noise": 3.5e-7
+        },
+        {
+            "a": "as2a",
+            "a_ip": "172.16.0.5/30",
+            "b": "as2b",
+            "b_ip": "172.16.0.6/30",
+            "medium": "fiber",
+            "delay_ms": 1.4,
+            "noise": 7.0e-9
+        },
+        {
+            "a": "as2a",
+            "a_ip": "10.2.0.1/24",
+            "b": "sw2",
+            "medium": "copper",
+            "delay_ms": 0.1,
+            "noise": 4.4e-7
+        },
+        {
+            "a": "as3a",
+            "a_ip": "172.16.0.9/30",
+            "b": "as3b",
+            "b_ip": "172.16.0.10/30",
+            "medium": "fiber",
+            "delay_ms": 1.1,
+            "noise": 9.8e-9
+        },
+        {
+            "a": "as3a",
+            "a_ip": "10.3.0.1/24",
+            "b": "sw3",
+            "medium": "copper",
+            "delay_ms": 0.1,
+            "noise": 8.2e-7
+        },
+        {
+            "a": "as4a",
+            "a_ip": "172.16.0.13/30",
+            "b": "as4b",
+            "b_ip": "172.16.0.14/30",
+            "medium": "fiber",
+            "delay_ms": 1.3,
+            "noise": 8.2e-9
+        },
+        {
+            "a": "as4a",
+            "a_ip": "10.4.0.1/24",
+            "b": "sw4",
+            "medium": "copper",
+            "delay_ms": 0.1,
+            "noise": 5.4e-7
+        },
+        {
+            "a": "as1b",
+            "a_ip": "172.16.0.17/30",
+            "b": "as2a",
+            "b_ip": "172.16.0.18/30",
+            "medium": "fiber",
+            "delay_ms": 13.8,
+            "noise": 7.6e-9
+        },
+        {
+            "a": "as2b",
+            "a_ip": "172.16.0.21/30",
+            "b": "as3a",
+            "b_ip": "172.16.0.22/30",
+            "medium": "fiber",
+            "delay_ms": 15.7,
+            "noise": 7.0e-9
+        },
+        {
+            "a": "as3b",
+            "a_ip": "172.16.0.25/30",
+            "b": "as4a",
+            "b_ip": "172.16.0.26/30",
+            "medium": "fiber",
+            "delay_ms": 15.4,
+            "noise": 4.9e-9
+        },
+        {
+            "a": "as4b",
+            "a_ip": "172.16.0.29/30",
+            "b": "as1a",
+            "b_ip": "172.16.0.30/30",
+            "medium": "fiber",
+            "delay_ms": 11.2,
+            "noise": 7.9e-9
+        },
+        {
+            "a": "srv1",
+            "a_ip": "10.1.0.10/24",
+            "b": "sw1",
+            "medium": "copper",
+            "delay_ms": 0.1,
+            "noise": 6.2e-7
+        },
+        {
+            "a": "srv2",
+            "a_ip": "10.2.0.10/24",
+            "b": "sw2",
+            "medium": "copper",
+            "delay_ms": 0.1,
+            "noise": 9.5e-7
+        },
+        {
+            "a": "srv3",
+            "a_ip": "10.3.0.10/24",
+            "b": "sw3",
+            "medium": "copper",
+            "delay_ms": 0.1,
+            "noise": 3.9e-7
+        },
+        {
+            "a": "srv4",
+            "a_ip": "10.4.0.10/24",
+            "b": "sw4",
+            "medium": "copper",
+            "delay_ms": 0.1,
+            "noise": 7.9e-7
+        },
+        {
+            "a": "pc1",
+            "a_ip": "10.1.0.11/24",
+            "b": "sw1",
+            "medium": "copper",
+            "delay_ms": 0.1,
+            "noise": 9.2e-7
+        },
+        {
+            "a": "pc2",
+            "a_ip": "10.2.0.11/24",
+            "b": "sw2",
+            "medium": "copper",
+            "delay_ms": 0.1,
+            "noise": 9.6e-7
+        },
+        {
+            "a": "pc3",
+            "a_ip": "10.3.0.11/24",
+            "b": "sw3",
+            "medium": "copper",
+            "delay_ms": 0.1,
+            "noise": 8.5e-7
+        },
+        {
+            "a": "pc4",
+            "a_ip": "10.4.0.11/24",
+            "b": "sw4",
+            "medium": "copper",
+            "delay_ms": 0.1,
+            "noise": 7.0e-7
+        },
+        {
+            "a": "pc5",
+            "a_ip": "10.1.0.12/24",
+            "b": "sw1",
+            "medium": "copper",
+            "delay_ms": 0.1,
+            "noise": 5.8e-7
+        },
+        {
+            "a": "pc6",
+            "a_ip": "10.2.0.12/24",
+            "b": "sw2",
+            "medium": "copper",
+            "delay_ms": 0.1,
+            "noise": 8.3e-7
+        }
+    ],
+    "traffic": [
+        {
+            "at": 6.36,
+            "from": "pc2",
+            "type": "ping",
+            "to": "srv2",
+            "count": 4
+        },
+        {
+            "at": 6.54,
+            "from": "pc3",
+            "type": "http",
+            "to": "srv3",
+            "path": "/bytes/7600"
+        },
+        {
+            "at": 6.65,
+            "from": "pc2",
+            "type": "http",
+            "to": "srv1",
+            "path": "/"
+        },
+        {
+            "at": 6.78,
+            "from": "srv3",
+            "type": "ping",
+            "to": "pc2",
+            "count": 4
+        },
+        {
+            "at": 7.16,
+            "from": "pc1",
+            "type": "http",
+            "to": "srv3",
+            "path": "/"
+        },
+        {
+            "at": 7.28,
+            "from": "pc1",
+            "type": "stream",
+            "to": "srv3",
+            "duration": 8
+        },
+        {
+            "at": 8.43,
+            "from": "pc6",
+            "type": "torrent",
+            "to": "srv3",
+            "file": "ubuntu.iso",
+            "size": 2376000
+        },
+        {
+            "at": 8.49,
+            "from": "pc6",
+            "type": "ping",
+            "to": "srv2",
+            "count": 3
+        },
+        {
+            "at": 9.41,
+            "from": "pc4",
+            "type": "torrent",
+            "to": "srv3",
+            "file": "ubuntu.iso",
+            "size": 2376000
+        },
+        {
+            "at": 9.96,
+            "from": "pc1",
+            "type": "torrent",
+            "to": "srv3",
+            "file": "ubuntu.iso",
+            "size": 2376000
+        }
+    ]
+}

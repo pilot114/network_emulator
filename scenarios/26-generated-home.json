@@ -1,0 +1,402 @@
+{
+  "about": {
+    "title": "Жилой район за NAT с Wi-Fi",
+    "text": [
+      "Эту сеть создала команда generate --topology=home. Она показывает типичную картину провайдера: четыре квартиры, у каждой асимметричный канал (50–90 Мбит/с к квартире, 10 обратно) и домашний маршрутизатор с NAT и точкой доступа Wi-Fi. У провайдера два сервера с сайтами, видео и трансляциями.",
+      "Активности перемешаны, как в жизни: трансляция на laptop9, загрузки файлов, просмотр видео HLS с адаптивным качеством. Все устройства одной квартиры делят и эфир Wi-Fi, и канал к провайдеру, а помехи в радиоканале у телефонов в десять раз сильнее, чем у ноутбуков.",
+      "Одного главного события здесь нет: это полигон, где всё изученное работает вместе. Найдите трансляции NAT на каналах к провайдеру, повторы кадров Wi-Fi после помех и переключение качества видео."
+    ],
+    "watch": [
+      {"at": 1.09, "text": "laptop9 запускает трансляцию: RTP-поток 2 Мбит/с через NAT home1."},
+      {"at": 2.09, "text": "laptop5 в той же квартире качает 3,4 МБ и делит с трансляцией и эфир, и канал."},
+      {"at": 4.27, "text": "phone10 начинает смотреть видео, и плеер переключается с 240p на 720p."},
+      {"text": "Щёлкните по home1–home4: у каждого NAT своя внутренняя сеть 192.168.x.0/24."}
+    ]
+  },
+    "nodes": [
+        {
+            "name": "isp",
+            "type": "router"
+        },
+        {
+            "name": "dc",
+            "type": "switch"
+        },
+        {
+            "name": "srv1",
+            "type": "host",
+            "gateway": "203.0.113.1",
+            "dns": "203.0.113.10",
+            "services": [
+                "dns",
+                "http",
+                "https",
+                "stream",
+                "torrent"
+            ]
+        },
+        {
+            "name": "srv2",
+            "type": "host",
+            "gateway": "203.0.113.1",
+            "dns": "203.0.113.10",
+            "services": [
+                "http",
+                "https",
+                "torrent"
+            ]
+        },
+        {
+            "name": "home1",
+            "type": "router",
+            "nat": {
+                "outside": "isp"
+            }
+        },
+        {
+            "name": "wifi1",
+            "type": "switch"
+        },
+        {
+            "name": "home2",
+            "type": "router",
+            "nat": {
+                "outside": "isp"
+            }
+        },
+        {
+            "name": "wifi2",
+            "type": "switch"
+        },
+        {
+            "name": "home3",
+            "type": "router",
+            "nat": {
+                "outside": "isp"
+            }
+        },
+        {
+            "name": "wifi3",
+            "type": "switch"
+        },
+        {
+            "name": "home4",
+            "type": "router",
+            "nat": {
+                "outside": "isp"
+            }
+        },
+        {
+            "name": "wifi4",
+            "type": "switch"
+        },
+        {
+            "name": "laptop1",
+            "type": "host",
+            "gateway": "192.168.1.1",
+            "dns": "203.0.113.10"
+        },
+        {
+            "name": "phone2",
+            "type": "host",
+            "gateway": "192.168.2.1",
+            "dns": "203.0.113.10"
+        },
+        {
+            "name": "laptop3",
+            "type": "host",
+            "gateway": "192.168.3.1",
+            "dns": "203.0.113.10"
+        },
+        {
+            "name": "phone4",
+            "type": "host",
+            "gateway": "192.168.4.1",
+            "dns": "203.0.113.10"
+        },
+        {
+            "name": "laptop5",
+            "type": "host",
+            "gateway": "192.168.1.1",
+            "dns": "203.0.113.10"
+        },
+        {
+            "name": "phone6",
+            "type": "host",
+            "gateway": "192.168.2.1",
+            "dns": "203.0.113.10"
+        },
+        {
+            "name": "laptop7",
+            "type": "host",
+            "gateway": "192.168.3.1",
+            "dns": "203.0.113.10"
+        },
+        {
+            "name": "phone8",
+            "type": "host",
+            "gateway": "192.168.4.1",
+            "dns": "203.0.113.10"
+        },
+        {
+            "name": "laptop9",
+            "type": "host",
+            "gateway": "192.168.1.1",
+            "dns": "203.0.113.10"
+        },
+        {
+            "name": "phone10",
+            "type": "host",
+            "gateway": "192.168.2.1",
+            "dns": "203.0.113.10"
+        }
+    ],
+    "links": [
+        {
+            "a": "isp",
+            "a_ip": "203.0.113.1/24",
+            "b": "dc",
+            "medium": "fiber",
+            "delay_ms": 0.5,
+            "noise": 0
+        },
+        {
+            "a": "srv1",
+            "a_ip": "203.0.113.10/24",
+            "b": "dc",
+            "medium": "fiber",
+            "delay_ms": 0.1,
+            "noise": 0
+        },
+        {
+            "a": "srv2",
+            "a_ip": "203.0.113.11/24",
+            "b": "dc",
+            "medium": "fiber",
+            "delay_ms": 0.1,
+            "noise": 0
+        },
+        {
+            "a": "isp",
+            "a_ip": "198.51.100.1/30",
+            "b": "home1",
+            "b_ip": "198.51.100.2/30",
+            "medium": "copper",
+            "delay_ms": 12.6,
+            "noise": 7.0e-7,
+            "bandwidth_mbps": [
+                90,
+                10
+            ]
+        },
+        {
+            "a": "home1",
+            "a_ip": "192.168.1.1/24",
+            "b": "wifi1",
+            "medium": "copper",
+            "delay_ms": 0.1,
+            "noise": 0
+        },
+        {
+            "a": "isp",
+            "a_ip": "198.51.100.5/30",
+            "b": "home2",
+            "b_ip": "198.51.100.6/30",
+            "medium": "copper",
+            "delay_ms": 6.2,
+            "noise": 9.6e-7,
+            "bandwidth_mbps": [
+                80,
+                10
+            ]
+        },
+        {
+            "a": "home2",
+            "a_ip": "192.168.2.1/24",
+            "b": "wifi2",
+            "medium": "copper",
+            "delay_ms": 0.1,
+            "noise": 0
+        },
+        {
+            "a": "isp",
+            "a_ip": "198.51.100.9/30",
+            "b": "home3",
+            "b_ip": "198.51.100.10/30",
+            "medium": "copper",
+            "delay_ms": 13.7,
+            "noise": 4.8e-7,
+            "bandwidth_mbps": [
+                50,
+                10
+            ]
+        },
+        {
+            "a": "home3",
+            "a_ip": "192.168.3.1/24",
+            "b": "wifi3",
+            "medium": "copper",
+            "delay_ms": 0.1,
+            "noise": 0
+        },
+        {
+            "a": "isp",
+            "a_ip": "198.51.100.13/30",
+            "b": "home4",
+            "b_ip": "198.51.100.14/30",
+            "medium": "copper",
+            "delay_ms": 11.9,
+            "noise": 8.8e-7,
+            "bandwidth_mbps": [
+                60,
+                10
+            ]
+        },
+        {
+            "a": "home4",
+            "a_ip": "192.168.4.1/24",
+            "b": "wifi4",
+            "medium": "copper",
+            "delay_ms": 0.1,
+            "noise": 0
+        },
+        {
+            "a": "wifi1",
+            "b": "laptop1",
+            "b_ip": "192.168.1.10/24",
+            "medium": "wireless",
+            "delay_ms": 0,
+            "noise": 1.0e-6
+        },
+        {
+            "a": "wifi2",
+            "b": "phone2",
+            "b_ip": "192.168.2.10/24",
+            "medium": "wireless",
+            "delay_ms": 0,
+            "noise": 1.0e-5
+        },
+        {
+            "a": "wifi3",
+            "b": "laptop3",
+            "b_ip": "192.168.3.10/24",
+            "medium": "wireless",
+            "delay_ms": 0,
+            "noise": 1.0e-6
+        },
+        {
+            "a": "wifi4",
+            "b": "phone4",
+            "b_ip": "192.168.4.10/24",
+            "medium": "wireless",
+            "delay_ms": 0,
+            "noise": 1.0e-5
+        },
+        {
+            "a": "wifi1",
+            "b": "laptop5",
+            "b_ip": "192.168.1.11/24",
+            "medium": "wireless",
+            "delay_ms": 0,
+            "noise": 1.0e-6
+        },
+        {
+            "a": "wifi2",
+            "b": "phone6",
+            "b_ip": "192.168.2.11/24",
+            "medium": "wireless",
+            "delay_ms": 0,
+            "noise": 1.0e-5
+        },
+        {
+            "a": "wifi3",
+            "b": "laptop7",
+            "b_ip": "192.168.3.11/24",
+            "medium": "wireless",
+            "delay_ms": 0,
+            "noise": 1.0e-6
+        },
+        {
+            "a": "wifi4",
+            "b": "phone8",
+            "b_ip": "192.168.4.11/24",
+            "medium": "wireless",
+            "delay_ms": 0,
+            "noise": 1.0e-5
+        },
+        {
+            "a": "wifi1",
+            "b": "laptop9",
+            "b_ip": "192.168.1.12/24",
+            "medium": "wireless",
+            "delay_ms": 0,
+            "noise": 1.0e-6
+        },
+        {
+            "a": "wifi2",
+            "b": "phone10",
+            "b_ip": "192.168.2.12/24",
+            "medium": "wireless",
+            "delay_ms": 0,
+            "noise": 1.0e-5
+        }
+    ],
+    "traffic": [
+        {
+            "at": 1.09,
+            "from": "laptop9",
+            "type": "stream",
+            "to": "srv1",
+            "duration": 8
+        },
+        {
+            "at": 1.29,
+            "from": "phone6",
+            "type": "http",
+            "to": "srv2",
+            "path": "/"
+        },
+        {
+            "at": 2.09,
+            "from": "laptop5",
+            "type": "http",
+            "to": "srv1",
+            "path": "/bytes/3400000"
+        },
+        {
+            "at": 4.14,
+            "from": "phone6",
+            "type": "http",
+            "to": "srv1",
+            "path": "/bytes/1100000"
+        },
+        {
+            "at": 4.27,
+            "from": "phone10",
+            "type": "video",
+            "to": "srv2",
+            "duration": 14
+        },
+        {
+            "at": 5.05,
+            "from": "laptop3",
+            "type": "video",
+            "to": "srv1",
+            "duration": 9
+        },
+        {
+            "at": 5.08,
+            "from": "phone4",
+            "type": "video",
+            "to": "srv1",
+            "duration": 11
+        },
+        {
+            "at": 6.32,
+            "from": "laptop3",
+            "type": "http",
+            "to": "srv1",
+            "path": "/bytes/27800"
+        }
+    ]
+}

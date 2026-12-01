@@ -1,0 +1,439 @@
+{
+  "about": {
+    "title": "Фабрика ЦОД leaf-spine",
+    "text": [
+      "Так устроены сети современных центров обработки данных. Каждый leaf-маршрутизатор, обслуживающий стойку, соединён с каждым spine, поэтому между любыми двумя стойками есть два равноценных пути — через spine1 и через spine2. OSPF находит оба, и ECMP раскладывает разговоры между ними.",
+      "Каналы оптические и короткие, поэтому задержки измеряются микросекундами: ping между стойками занимает около 0,1 мс, а файл в 26 КБ скачивается быстрее миллисекунды. Видео между серверами в разных стойках может идти через разные spine, в зависимости от хеша.",
+      "Эту сеть создала команда generate --topology=leaf-spine. Отказ любого spine здесь не страшен: остаётся половина путей. Добавьте в описание событие link_down и посмотрите, как OSPF перестроит маршруты."
+    ],
+    "watch": [
+      {"at": 0, "text": "Соседства OSPF между всеми leaf и spine: сеть сходится за 50 мс."},
+      {"at": 1.46, "text": "Ping srv2 → srv8 между стойками, путь через spine выбран хешем."},
+      {"at": 3.96, "text": "traceroute srv8 → srv10: leaf, spine, leaf и сервер в другой стойке."}
+    ]
+  },
+    "nodes": [
+        {
+            "name": "spine1",
+            "type": "router",
+            "routing": [
+                "ospf"
+            ]
+        },
+        {
+            "name": "spine2",
+            "type": "router",
+            "routing": [
+                "ospf"
+            ]
+        },
+        {
+            "name": "leaf1",
+            "type": "router",
+            "routing": [
+                "ospf"
+            ]
+        },
+        {
+            "name": "leaf2",
+            "type": "router",
+            "routing": [
+                "ospf"
+            ]
+        },
+        {
+            "name": "leaf3",
+            "type": "router",
+            "routing": [
+                "ospf"
+            ]
+        },
+        {
+            "name": "leaf4",
+            "type": "router",
+            "routing": [
+                "ospf"
+            ]
+        },
+        {
+            "name": "srv1",
+            "type": "host",
+            "gateway": "10.1.0.1",
+            "dns": "10.1.0.10",
+            "services": [
+                "dns",
+                "http",
+                "https",
+                "stream",
+                "torrent"
+            ]
+        },
+        {
+            "name": "srv2",
+            "type": "host",
+            "gateway": "10.2.0.1",
+            "dns": "10.1.0.10",
+            "services": [
+                "http",
+                "https",
+                "stream",
+                "torrent"
+            ]
+        },
+        {
+            "name": "srv3",
+            "type": "host",
+            "gateway": "10.3.0.1",
+            "dns": "10.1.0.10",
+            "services": [
+                "http",
+                "https",
+                "stream",
+                "torrent"
+            ]
+        },
+        {
+            "name": "srv4",
+            "type": "host",
+            "gateway": "10.4.0.1",
+            "dns": "10.1.0.10",
+            "services": [
+                "http",
+                "https",
+                "stream",
+                "torrent"
+            ]
+        },
+        {
+            "name": "srv5",
+            "type": "host",
+            "gateway": "10.1.0.1",
+            "dns": "10.1.0.10",
+            "services": [
+                "http",
+                "https",
+                "stream",
+                "torrent"
+            ]
+        },
+        {
+            "name": "srv6",
+            "type": "host",
+            "gateway": "10.2.0.1",
+            "dns": "10.1.0.10",
+            "services": [
+                "http",
+                "https",
+                "stream",
+                "torrent"
+            ]
+        },
+        {
+            "name": "srv7",
+            "type": "host",
+            "gateway": "10.3.0.1",
+            "dns": "10.1.0.10",
+            "services": [
+                "http",
+                "https",
+                "stream",
+                "torrent"
+            ]
+        },
+        {
+            "name": "srv8",
+            "type": "host",
+            "gateway": "10.4.0.1",
+            "dns": "10.1.0.10",
+            "services": [
+                "http",
+                "https",
+                "stream",
+                "torrent"
+            ]
+        },
+        {
+            "name": "srv9",
+            "type": "host",
+            "gateway": "10.1.0.1",
+            "dns": "10.1.0.10",
+            "services": [
+                "http",
+                "https",
+                "stream",
+                "torrent"
+            ]
+        },
+        {
+            "name": "srv10",
+            "type": "host",
+            "gateway": "10.2.0.1",
+            "dns": "10.1.0.10",
+            "services": [
+                "http",
+                "https",
+                "stream",
+                "torrent"
+            ]
+        },
+        {
+            "name": "tor1",
+            "type": "switch"
+        },
+        {
+            "name": "tor2",
+            "type": "switch"
+        },
+        {
+            "name": "tor3",
+            "type": "switch"
+        },
+        {
+            "name": "tor4",
+            "type": "switch"
+        }
+    ],
+    "links": [
+        {
+            "a": "spine1",
+            "a_ip": "172.16.0.1/30",
+            "b": "leaf1",
+            "b_ip": "172.16.0.2/30",
+            "medium": "fiber",
+            "delay_ms": 0.01,
+            "noise": 0
+        },
+        {
+            "a": "spine2",
+            "a_ip": "172.16.0.5/30",
+            "b": "leaf1",
+            "b_ip": "172.16.0.6/30",
+            "medium": "fiber",
+            "delay_ms": 0.01,
+            "noise": 0
+        },
+        {
+            "a": "spine1",
+            "a_ip": "172.16.0.9/30",
+            "b": "leaf2",
+            "b_ip": "172.16.0.10/30",
+            "medium": "fiber",
+            "delay_ms": 0.01,
+            "noise": 0
+        },
+        {
+            "a": "spine2",
+            "a_ip": "172.16.0.13/30",
+            "b": "leaf2",
+            "b_ip": "172.16.0.14/30",
+            "medium": "fiber",
+            "delay_ms": 0.01,
+            "noise": 0
+        },
+        {
+            "a": "spine1",
+            "a_ip": "172.16.0.17/30",
+            "b": "leaf3",
+            "b_ip": "172.16.0.18/30",
+            "medium": "fiber",
+            "delay_ms": 0.01,
+            "noise": 0
+        },
+        {
+            "a": "spine2",
+            "a_ip": "172.16.0.21/30",
+            "b": "leaf3",
+            "b_ip": "172.16.0.22/30",
+            "medium": "fiber",
+            "delay_ms": 0.01,
+            "noise": 0
+        },
+        {
+            "a": "spine1",
+            "a_ip": "172.16.0.25/30",
+            "b": "leaf4",
+            "b_ip": "172.16.0.26/30",
+            "medium": "fiber",
+            "delay_ms": 0.01,
+            "noise": 0
+        },
+        {
+            "a": "spine2",
+            "a_ip": "172.16.0.29/30",
+            "b": "leaf4",
+            "b_ip": "172.16.0.30/30",
+            "medium": "fiber",
+            "delay_ms": 0.01,
+            "noise": 0
+        },
+        {
+            "a": "leaf1",
+            "a_ip": "10.1.0.1/24",
+            "b": "tor1",
+            "medium": "fiber",
+            "delay_ms": 0.005,
+            "noise": 0
+        },
+        {
+            "a": "srv1",
+            "a_ip": "10.1.0.10/24",
+            "b": "tor1",
+            "medium": "fiber",
+            "delay_ms": 0.005,
+            "noise": 0
+        },
+        {
+            "a": "leaf2",
+            "a_ip": "10.2.0.1/24",
+            "b": "tor2",
+            "medium": "fiber",
+            "delay_ms": 0.005,
+            "noise": 0
+        },
+        {
+            "a": "srv2",
+            "a_ip": "10.2.0.10/24",
+            "b": "tor2",
+            "medium": "fiber",
+            "delay_ms": 0.005,
+            "noise": 0
+        },
+        {
+            "a": "leaf3",
+            "a_ip": "10.3.0.1/24",
+            "b": "tor3",
+            "medium": "fiber",
+            "delay_ms": 0.005,
+            "noise": 0
+        },
+        {
+            "a": "srv3",
+            "a_ip": "10.3.0.10/24",
+            "b": "tor3",
+            "medium": "fiber",
+            "delay_ms": 0.005,
+            "noise": 0
+        },
+        {
+            "a": "leaf4",
+            "a_ip": "10.4.0.1/24",
+            "b": "tor4",
+            "medium": "fiber",
+            "delay_ms": 0.005,
+            "noise": 0
+        },
+        {
+            "a": "srv4",
+            "a_ip": "10.4.0.10/24",
+            "b": "tor4",
+            "medium": "fiber",
+            "delay_ms": 0.005,
+            "noise": 0
+        },
+        {
+            "a": "srv5",
+            "a_ip": "10.1.0.11/24",
+            "b": "tor1",
+            "medium": "fiber",
+            "delay_ms": 0.005,
+            "noise": 0
+        },
+        {
+            "a": "srv6",
+            "a_ip": "10.2.0.11/24",
+            "b": "tor2",
+            "medium": "fiber",
+            "delay_ms": 0.005,
+            "noise": 0
+        },
+        {
+            "a": "srv7",
+            "a_ip": "10.3.0.11/24",
+            "b": "tor3",
+            "medium": "fiber",
+            "delay_ms": 0.005,
+            "noise": 0
+        },
+        {
+            "a": "srv8",
+            "a_ip": "10.4.0.11/24",
+            "b": "tor4",
+            "medium": "fiber",
+            "delay_ms": 0.005,
+            "noise": 0
+        },
+        {
+            "a": "srv9",
+            "a_ip": "10.1.0.12/24",
+            "b": "tor1",
+            "medium": "fiber",
+            "delay_ms": 0.005,
+            "noise": 0
+        },
+        {
+            "a": "srv10",
+            "a_ip": "10.2.0.12/24",
+            "b": "tor2",
+            "medium": "fiber",
+            "delay_ms": 0.005,
+            "noise": 0
+        }
+    ],
+    "traffic": [
+        {
+            "at": 1.46,
+            "from": "srv2",
+            "type": "ping",
+            "to": "srv8",
+            "count": 4
+        },
+        {
+            "at": 2.27,
+            "from": "srv6",
+            "type": "video",
+            "to": "srv10",
+            "duration": 11
+        },
+        {
+            "at": 2.98,
+            "from": "srv5",
+            "type": "ping",
+            "to": "srv6",
+            "count": 5
+        },
+        {
+            "at": 3.34,
+            "from": "srv10",
+            "type": "video",
+            "to": "srv8",
+            "duration": 14
+        },
+        {
+            "at": 3.96,
+            "from": "srv8",
+            "type": "traceroute",
+            "to": "srv10"
+        },
+        {
+            "at": 4.51,
+            "from": "srv6",
+            "type": "ping",
+            "to": "srv8",
+            "count": 4
+        },
+        {
+            "at": 4.61,
+            "from": "srv2",
+            "type": "http",
+            "to": "srv9",
+            "path": "/bytes/26200"
+        },
+        {
+            "at": 4.92,
+            "from": "srv2",
+            "type": "ping",
+            "to": "srv8",
+            "count": 4
+        }
+    ]
+}

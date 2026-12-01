@@ -1,0 +1,48 @@
+{
+  "about": {
+    "title": "Домашний NAT и проброс портов",
+    "text": [
+      "Две квартиры подключены к провайдеру асимметричными каналами: 50 Мбит/с к квартире, 10 обратно. Внутри обеих частные сети 192.168.x.0/24, которых из интернета не видно: у провайдера маршрутов к ним нет. Домашние маршрутизаторы home1 и home2 выполняют NAT: подменяют внутренний адрес и порт отправителя на свой внешний адрес и свободный порт (PAT).",
+      "laptop пингует seedbox, запускает до него traceroute и открывает его сайт. Сайт видит запросы не от 192.168.1.10, а от 198.51.100.2, внешнего адреса home1, а ответы home1 по таблице трансляций возвращает ноутбуку. traceroute сквозь NAT тоже работает: home1 исправляет и заголовки, вложенные в ICMP-ошибки.",
+      "Внутрь чужой квартиры пути нет: tablet из второй квартиры не может пропинговать desktop. Для home2 адрес 192.168.1.11 принадлежит чужой частной сети, маршрута к ней нет, и home2 отвечает «net unreachable».",
+      "Но у home1 настроен проброс порта: всё, что приходит на его внешний TCP-порт 6881, уходит на desktop. Поэтому, когда оба компьютера качают один файл по BitTorrent, tablet подключается не только к сидбоксу, но и к desktop через проброшенный порт и часть файла получает от соседа."
+    ],
+    "watch": [
+      {"at": 1.04, "text": "Ping от laptop: сравните один и тот же запрос на каналах home1—sw1 и isp—home1 — адрес отправителя и идентификатор ICMP уже другие."},
+      {"at": 1.5, "text": "traceroute сквозь NAT: второй хоп — маршрутизатор провайдера."},
+      {"at": 3, "text": "tablet пингует desktop, и home2 отвечает «net unreachable»."},
+      {"at": 4, "text": "desktop начинает качать film.mkv у seedbox."},
+      {"at": 4.5, "text": "tablet получает от трекера двух пиров, seedbox и home1, и подключается к desktop через проброшенный порт 6881."}
+    ]
+  },
+  "nodes": [
+    {"name": "isp", "type": "router"},
+    {"name": "home1", "type": "router", "nat": {"outside": "isp", "forward": [{"protocol": "tcp", "port": 6881, "to": "192.168.1.11:6881"}]}},
+    {"name": "home2", "type": "router", "nat": {"outside": "isp"}},
+    {"name": "sw1", "type": "switch"},
+    {"name": "sw2", "type": "switch"},
+    {"name": "seedbox", "type": "host", "gateway": "203.0.113.1", "dns": "203.0.113.10", "services": ["dns", "http", "torrent"]},
+    {"name": "laptop", "type": "host", "gateway": "192.168.1.1", "dns": "203.0.113.10"},
+    {"name": "desktop", "type": "host", "gateway": "192.168.1.1", "dns": "203.0.113.10"},
+    {"name": "tablet", "type": "host", "gateway": "192.168.2.1", "dns": "203.0.113.10"}
+  ],
+  "links": [
+    {"a": "seedbox", "a_ip": "203.0.113.10/24", "b": "isp", "b_ip": "203.0.113.1/24", "medium": "fiber", "delay_ms": 1, "noise": 0},
+    {"a": "isp", "a_ip": "198.51.100.1/30", "b": "home1", "b_ip": "198.51.100.2/30", "medium": "copper", "bandwidth_mbps": [50, 10], "delay_ms": 8, "noise": 0},
+    {"a": "isp", "a_ip": "198.51.100.5/30", "b": "home2", "b_ip": "198.51.100.6/30", "medium": "copper", "bandwidth_mbps": [50, 10], "delay_ms": 8, "noise": 0},
+    {"a": "home1", "a_ip": "192.168.1.1/24", "b": "sw1", "medium": "copper", "delay_ms": 0.1, "noise": 0},
+    {"a": "laptop", "a_ip": "192.168.1.10/24", "b": "sw1", "medium": "copper", "delay_ms": 0.1, "noise": 0},
+    {"a": "desktop", "a_ip": "192.168.1.11/24", "b": "sw1", "medium": "copper", "delay_ms": 0.1, "noise": 0},
+    {"a": "home2", "a_ip": "192.168.2.1/24", "b": "sw2", "medium": "copper", "delay_ms": 0.1, "noise": 0},
+    {"a": "tablet", "a_ip": "192.168.2.10/24", "b": "sw2", "medium": "copper", "delay_ms": 0.1, "noise": 0}
+  ],
+  "traffic": [
+    {"at": 1, "from": "laptop", "type": "ping", "to": "seedbox", "count": 3},
+    {"at": 1.5, "from": "laptop", "type": "traceroute", "to": "seedbox"},
+    {"at": 2, "from": "laptop", "type": "http", "to": "seedbox", "path": "/"},
+    {"at": 2, "from": "tablet", "type": "http", "to": "seedbox", "path": "/"},
+    {"at": 3, "from": "tablet", "type": "ping", "to": "desktop", "count": 2},
+    {"at": 4, "from": "desktop", "type": "torrent", "to": "seedbox", "file": "film.mkv", "size": 1500000},
+    {"at": 4.5, "from": "tablet", "type": "torrent", "to": "seedbox", "file": "film.mkv", "size": 1500000}
+  ]
+}

@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Трафик сети</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="bar">
+    <div class="source">
+      <h1>Трафик сети</h1>
+      <label class="files" title="Стрелки выбирают, Enter открывает">
+        <span class="visually-hidden">Что показать</span>
+        <select id="source" disabled><option>Загрузка…</option></select>
+      </label>
+      <button class="about-show" id="about-show" type="button" hidden>Описание</button>
+    </div>
+    <div class="protocols" id="protocols" role="group" aria-label="Протоколы: нажмите, чтобы скрыть или показать"></div>
+    <div class="focus" id="focus" hidden>
+      <span id="focus-label"></span>
+      <button id="focus-clear" type="button">Сбросить</button>
+    </div>
+    <label class="search">
+      <span class="visually-hidden">Фильтр кадров</span>
+      <input id="search" type="search" placeholder="Фильтр: адрес, порт, узел" autocomplete="off" spellcheck="false">
+    </label>
+  </header>
+
+  <main class="stage">
+    <section class="map" id="map-area" aria-label="Схема сети">
+      <canvas id="map"></canvas>
+      <ul class="legend" id="legend" aria-label="Обозначения"></ul>
+      <div class="map-tools">
+        <button id="zoom-in" type="button" aria-label="Приблизить" title="Приблизить">+</button>
+        <button id="zoom-out" type="button" aria-label="Отдалить" title="Отдалить">−</button>
+        <button id="fit" type="button" aria-label="Вписать схему" title="Вписать схему (F)">⤢</button>
+      </div>
+      <div class="tooltip" id="tooltip" hidden></div>
+      <div class="message" id="message" hidden></div>
+    </section>
+
+    <aside class="side">
+      <p class="list-head" id="shown"></p>
+      <div class="list" id="list" role="listbox" tabindex="0" aria-label="Кадры по времени доставки">
+        <div id="list-spacer"></div>
+        <div id="list-rows"></div>
+      </div>
+      <section class="details" id="details" aria-live="polite">
+        <p class="hint">Выберите кадр в списке или на схеме. Щелчок по узлу покажет его адреса и маршруты.</p>
+      </section>
+    </aside>
+  </main>
+
+  <footer class="transport">
+    <div class="controls">
+      <button id="prev" type="button" aria-label="Предыдущий кадр" title="Предыдущий кадр (←)">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 3v10M13 3 6 8l7 5z"/></svg>
+      </button>
+      <button id="play" class="play" type="button" aria-label="Воспроизвести" title="Воспроизвести (пробел)">
+        <svg class="icon-play" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5v11L13.5 8z"/></svg>
+        <svg class="icon-pause" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5h3v11H4zM9.5 2.5h3v11h-3z"/></svg>
+      </button>
+      <button id="next" type="button" aria-label="Следующий кадр" title="Следующий кадр (→)">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M12 3v10M3 3l7 5-7 5z"/></svg>
+      </button>
+    </div>
+    <output class="clock" id="clock" aria-label="Модельное время">0.000000 с</output>
+    <label class="speed">
+      Замедление
+      <input id="speed" type="range" min="0" max="4" step="1" value="2" list="speed-steps">
+      <datalist id="speed-steps"><option value="0"></option><option value="1"></option><option value="2"></option><option value="3"></option><option value="4"></option></datalist>
+      <output id="speed-value"></output>
+    </label>
+    <canvas class="timeline" id="timeline" tabindex="0" role="slider" aria-label="Шкала времени: щелчок переносит воспроизведение"
+            aria-valuemin="0" aria-valuenow="0"></canvas>
+  </footer>
+
+  <div class="tooltip chart-tip" id="chart-tip" hidden></div>
+
+  <script src="/app.js" defer></script>
+</body>
+</html>

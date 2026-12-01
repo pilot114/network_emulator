@@ -1,0 +1,33 @@
+{
+    "name": "oleg/network_emulator",
+    "description": "Эмулятор сети и сетевой активности (TCP/IP) для консоли",
+    "type": "project",
+    "autoload": {
+        "psr-4": {
+            "Oleg\\NetworkEmulator\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Oleg\\NetworkEmulator\\Tests\\": "tests/"
+        }
+    },
+    "authors": [
+        {
+            "name": "Oleg Chulkov",
+            "email": "pilot114@bk.ru"
+        }
+    ],
+    "require": {
+        "php": ">=8.3"
+    },
+    "require-dev": {
+        "phpunit/phpunit": "^12"
+    },
+    "scripts": {
+        "test": "@php -d xdebug.mode=off vendor/bin/phpunit"
+    },
+    "bin": [
+        "bin/netemu"
+    ]
+}

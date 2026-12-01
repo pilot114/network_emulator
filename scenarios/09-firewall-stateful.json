@@ -1,0 +1,51 @@
+{
+  "about": {
+    "title": "Межсетевой экран с отслеживанием соединений",
+    "text": [
+      "Маршрутизатор edge отделяет от интернета внутреннюю сеть офиса (lan) и демилитаризованную зону (dmz) с публичным сервером web. Политика у него типичная: всё, что не разрешено, запрещено (default drop).",
+      "Правила проверяются по порядку. Первое пропускает в обе стороны пакеты уже разрешённых соединений. Второе разрешает всё, что идёт из lan. Третье–пятое пускают снаружи в dmz только HTTP (TCP 80), DNS (UDP 53) и ping. Шестое отвергает TCP-соединения в lan снаружи ответом RST.",
+      "Компьютер office свободно ходит в интернет: исходящий запрос пропускает второе правило, а ответы — первое, потому что экран помнит соединение. Внешний outsider открывает сайт web в dmz и пингует его — это разрешено явно. А попытки outsider достучаться до office кончаются по-разному: ping молча выбрасывается политикой по умолчанию и ждёт ответа впустую, а HTTP сразу получает RST по шестому правилу.",
+      "Разница между drop и reject видна прямо на схеме: в первом случае отправитель ждёт до таймаута, во втором сразу узнаёт об отказе."
+    ],
+    "watch": [
+      {"at": 1, "text": "office пингует outsider и открывает его сайт. Ответы проходят обратно через edge как пакеты установленных соединений."},
+      {"at": 2, "text": "outsider открывает сайт web и пингует его: это разрешено правилами для dmz."},
+      {"at": 4.02, "text": "Попытки outsider достучаться до office: ping исчезает на edge без ответа, а на SYN к порту 80 edge сразу отвечает RST."}
+    ]
+  },
+  "nodes": [
+    {"name": "internet", "type": "router"},
+    {"name": "edge", "type": "router", "firewall": {
+      "default": "drop",
+      "rules": [
+        {"action": "accept", "state": "established"},
+        {"action": "accept", "in": "lan"},
+        {"action": "accept", "protocol": "tcp", "dst": "10.0.2.0/24", "port": 80},
+        {"action": "accept", "protocol": "udp", "dst": "10.0.2.0/24", "port": 53},
+        {"action": "accept", "protocol": "icmp", "icmp": "echo-request", "dst": "10.0.2.0/24"},
+        {"action": "reject", "protocol": "tcp", "dst": "10.0.1.0/24"}
+      ]
+    }},
+    {"name": "lan", "type": "switch"},
+    {"name": "dmz", "type": "switch"},
+    {"name": "outsider", "type": "host", "gateway": "203.0.113.1", "dns": "10.0.2.10", "services": ["http"]},
+    {"name": "web", "type": "host", "gateway": "10.0.2.1", "dns": "10.0.2.10", "services": ["dns", "http"]},
+    {"name": "office", "type": "host", "gateway": "10.0.1.1", "dns": "10.0.2.10", "services": ["http"]}
+  ],
+  "links": [
+    {"a": "outsider", "a_ip": "203.0.113.10/24", "b": "internet", "b_ip": "203.0.113.1/24", "medium": "fiber", "delay_ms": 1, "noise": 0},
+    {"a": "internet", "a_ip": "198.51.100.1/30", "b": "edge", "b_ip": "198.51.100.2/30", "medium": "fiber", "delay_ms": 10, "noise": 0},
+    {"a": "edge", "a_ip": "10.0.1.1/24", "b": "lan", "medium": "copper", "delay_ms": 0.1, "noise": 0},
+    {"a": "office", "a_ip": "10.0.1.10/24", "b": "lan", "medium": "copper", "delay_ms": 0.1, "noise": 0},
+    {"a": "edge", "a_ip": "10.0.2.1/24", "b": "dmz", "medium": "copper", "delay_ms": 0.1, "noise": 0},
+    {"a": "web", "a_ip": "10.0.2.10/24", "b": "dmz", "medium": "copper", "delay_ms": 0.1, "noise": 0}
+  ],
+  "traffic": [
+    {"at": 1, "from": "office", "type": "http", "to": "outsider", "path": "/"},
+    {"at": 1, "from": "office", "type": "ping", "to": "outsider", "count": 2},
+    {"at": 2, "from": "outsider", "type": "http", "to": "web", "path": "/"},
+    {"at": 2, "from": "outsider", "type": "ping", "to": "web", "count": 2},
+    {"at": 4, "from": "outsider", "type": "ping", "to": "office", "count": 2},
+    {"at": 4, "from": "outsider", "type": "http", "to": "office", "path": "/"}
+  ]
+}

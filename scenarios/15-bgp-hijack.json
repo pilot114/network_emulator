@@ -1,0 +1,44 @@
+{
+  "about": {
+    "title": "BGP: перехват префикса",
+    "text": [
+      "Автономные системы (AS) связаны протоколом BGP. isp1 (AS 65001) — провайдер pc1, isp3 (AS 65003) — провайдер сервера srv3, а между ними транзитная AS 65002 из двух маршрутизаторов. Внутри AS 65002 работает OSPF, а внешние маршруты разносятся по iBGP. Каждая AS объявляет свои сети, и вместе с маршрутом передаётся AS_PATH — список AS, через которые маршрут прошёл.",
+      "Сначала сеть сходится: eBGP-сессии поднимаются за 0,1 с, iBGP — примерно за 2 с, и pc1 достаёт до srv3 через AS 65002 с RTT 26 мс. traceroute показывает пять хопов.",
+      "На 10-й секунде к isp1 подключается rogue (AS 64666) и объявляет префикс 10.3.0.0/25 — половину чужой сети сервера. Маршрутизаторы выбирают маршрут с самым длинным совпадением префикса, а /25 точнее честного /24, и длина AS_PATH тут уже не важна. Ложный маршрут за 15 мс расходится по всем AS, даже до isp3, которому сеть принадлежит.",
+      "Трафик pc1 к srv3 (адрес 10.3.0.10 попадает в /25) уходит к rogue, и тот его выбрасывает: ping на 12-й секунде теряет все ответы. Так в 2008 году Pakistan Telecom перехватил YouTube. Защищаются от этого фильтрами префиксов и RPKI."
+    ],
+    "watch": [
+      {"at": 0.05, "text": "eBGP-сессии: TCP-рукопожатие на порт 179, затем OPEN, KEEPALIVE и UPDATE с маршрутами."},
+      {"at": 3.5, "text": "traceroute: pc1 → isp1 → isp2a → isp2b → isp3 → srv3."},
+      {"at": 10.1, "text": "rogue объявляет UPDATE 10.3.0.0/25 с AS_PATH 64666."},
+      {"at": 12, "text": "Ping к srv3: запросы уходят с isp1 к rogue и дальше не идут."}
+    ]
+  },
+  "nodes": [
+    {"name": "isp1", "type": "router", "routing": ["bgp"], "asn": 65001},
+    {"name": "isp2a", "type": "router", "routing": ["ospf", "bgp"], "asn": 65002},
+    {"name": "isp2b", "type": "router", "routing": ["ospf", "bgp"], "asn": 65002},
+    {"name": "isp3", "type": "router", "routing": ["bgp"], "asn": 65003},
+    {"name": "rogue", "type": "router", "routing": ["bgp"], "asn": 64666, "announce": ["10.3.0.0/25"]},
+    {"name": "pc1", "type": "host", "gateway": "10.1.0.1"},
+    {"name": "srv3", "type": "host", "gateway": "10.3.0.1"}
+  ],
+  "links": [
+    {"a": "isp1", "a_ip": "192.0.2.1/30", "b": "isp2a", "b_ip": "192.0.2.2/30", "medium": "fiber", "delay_ms": 5, "noise": 0},
+    {"a": "isp2a", "a_ip": "172.20.0.1/30", "b": "isp2b", "b_ip": "172.20.0.2/30", "medium": "fiber", "delay_ms": 3, "noise": 0},
+    {"a": "isp2b", "a_ip": "192.0.2.5/30", "b": "isp3", "b_ip": "192.0.2.6/30", "medium": "fiber", "delay_ms": 5, "noise": 0},
+    {"a": "isp1", "a_ip": "192.0.2.9/30", "b": "rogue", "b_ip": "192.0.2.10/30", "medium": "fiber", "delay_ms": 2, "noise": 0},
+    {"a": "pc1", "a_ip": "10.1.0.10/24", "b": "isp1", "b_ip": "10.1.0.1/24", "medium": "copper", "delay_ms": 0.1, "noise": 0},
+    {"a": "srv3", "a_ip": "10.3.0.10/24", "b": "isp3", "b_ip": "10.3.0.1/24", "medium": "copper", "delay_ms": 0.1, "noise": 0}
+  ],
+  "traffic": [
+    {"at": 3, "from": "pc1", "type": "ping", "to": "10.3.0.10", "count": 4},
+    {"at": 3.5, "from": "pc1", "type": "traceroute", "to": "10.3.0.10"},
+    {"at": 12, "from": "pc1", "type": "ping", "to": "10.3.0.10", "count": 4}
+  ],
+  "events": [
+    {"at": 0, "type": "link_down", "link": ["isp1", "rogue"]},
+    {"at": 10, "type": "link_up", "link": ["isp1", "rogue"]}
+  ],
+  "until": 20
+}

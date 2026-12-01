@@ -1,0 +1,48 @@
+{
+  "about": {
+    "title": "BitTorrent: рой и сбойный пир",
+    "text": [
+      "seedbox раздаёт файл distro.iso (4 МБ, 31 кусок) и держит трекер. Пиры alice, bob, carol и mallory получают у трекера список участников и качают куски одновременно у сидбокса и друг у друга: скачанный кусок пир сразу раздаёт другим. Канал сидбокса к провайдеру — всего 20 Мбит/с, поэтому обмен между пирами заметно ускоряет загрузку.",
+      "mallory — сбойный клиент, он раздаёт испорченные данные. Каждый кусок пиры сверяют с SHA-1 из метаданных, испорченный выбрасывают и качают заново. Блоки одного куска приходят от разных пиров, и по совпадающим и отличающимся блокам пир вычисляет виноватого. Получив от mallory два испорченных блока, пир блокирует его: сначала bob, затем alice и carol.",
+      "dave и erin качают другой файл без трекера, через DHT — распределённую таблицу пиров. erin находит в DHT не только сидбокс, но и dave и большую часть файла получает от него.",
+      "В конце загрузки включается режим endgame: недостающие блоки запрашиваются у всех пиров сразу, чтобы последний медленный источник не задерживал загрузку."
+    ],
+    "watch": [
+      {"at": 1, "text": "mallory объявляется на трекере (HTTP GET /announce) и начинает качать."},
+      {"at": 2.2, "text": "У alice кусок не прошёл проверку SHA-1, дальше таких будет много."},
+      {"at": 3.14, "text": "dave находит пира через DHT, без трекера."},
+      {"text": "Введите в фильтр 10.2.0.14 (адрес mallory): видно, с кем и сколько он успел обменяться до блокировки."}
+    ]
+  },
+  "nodes": [
+    {"name": "isp", "type": "router"},
+    {"name": "sw1", "type": "switch"},
+    {"name": "sw2", "type": "switch"},
+    {"name": "seedbox", "type": "host", "gateway": "10.1.0.1", "dns": "10.1.0.10", "services": ["dns", "torrent"]},
+    {"name": "alice", "type": "host", "gateway": "10.2.0.1", "dns": "10.1.0.10"},
+    {"name": "bob", "type": "host", "gateway": "10.2.0.1", "dns": "10.1.0.10"},
+    {"name": "carol", "type": "host", "gateway": "10.2.0.1", "dns": "10.1.0.10"},
+    {"name": "mallory", "type": "host", "gateway": "10.2.0.1", "dns": "10.1.0.10"},
+    {"name": "dave", "type": "host", "gateway": "10.2.0.1", "dns": "10.1.0.10"},
+    {"name": "erin", "type": "host", "gateway": "10.2.0.1", "dns": "10.1.0.10"}
+  ],
+  "links": [
+    {"a": "seedbox", "a_ip": "10.1.0.10/24", "b": "sw1", "medium": "fiber", "delay_ms": 0.1, "noise": 0},
+    {"a": "isp", "a_ip": "10.1.0.1/24", "b": "sw1", "medium": "copper", "bandwidth_mbps": 20, "delay_ms": 10, "noise": 0},
+    {"a": "isp", "a_ip": "10.2.0.1/24", "b": "sw2", "medium": "fiber", "delay_ms": 0.5, "noise": 0},
+    {"a": "alice", "a_ip": "10.2.0.11/24", "b": "sw2", "medium": "copper", "bandwidth_mbps": [50, 10], "delay_ms": 2, "noise": 0},
+    {"a": "bob", "a_ip": "10.2.0.12/24", "b": "sw2", "medium": "copper", "bandwidth_mbps": [50, 10], "delay_ms": 2, "noise": 0},
+    {"a": "carol", "a_ip": "10.2.0.13/24", "b": "sw2", "medium": "copper", "bandwidth_mbps": [50, 10], "delay_ms": 2, "noise": 0},
+    {"a": "mallory", "a_ip": "10.2.0.14/24", "b": "sw2", "medium": "copper", "bandwidth_mbps": [50, 10], "delay_ms": 2, "noise": 0},
+    {"a": "dave", "a_ip": "10.2.0.15/24", "b": "sw2", "medium": "copper", "bandwidth_mbps": [50, 10], "delay_ms": 2, "noise": 0},
+    {"a": "erin", "a_ip": "10.2.0.16/24", "b": "sw2", "medium": "copper", "bandwidth_mbps": [50, 10], "delay_ms": 2, "noise": 0}
+  ],
+  "traffic": [
+    {"at": 1, "from": "mallory", "type": "torrent", "to": "seedbox", "file": "distro.iso", "size": 4000000, "corrupt": true},
+    {"at": 1.5, "from": "alice", "type": "torrent", "to": "seedbox", "file": "distro.iso", "size": 4000000},
+    {"at": 2, "from": "bob", "type": "torrent", "to": "seedbox", "file": "distro.iso", "size": 4000000},
+    {"at": 2.5, "from": "carol", "type": "torrent", "to": "seedbox", "file": "distro.iso", "size": 4000000},
+    {"at": 3, "from": "dave", "type": "torrent", "to": "seedbox", "file": "magnet.mkv", "size": 2000000, "dht": true},
+    {"at": 5, "from": "erin", "type": "torrent", "to": "seedbox", "file": "magnet.mkv", "size": 2000000, "dht": true}
+  ]
+}

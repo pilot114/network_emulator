@@ -1,0 +1,309 @@
+{
+  "about": {
+    "title": "Алгоритмы TCP: Tahoe, NewReno, CUBIC, BBR",
+    "text": [
+      "Четыре сервера с разными алгоритмами управления перегрузкой отдают по 4 МБ четырём клиентам через общий канал r1—r2: 20 Мбит/с, задержка 15 мс, очередь на 200 кадров. Компьютер pinger пингует серверы и показывает, какую очередь создаёт каждый алгоритм.",
+      "С 1-й секунды все четыре соединения идут одновременно. Очередь переполняется, кадры отбрасываются (красные отметки на шкале времени), и каждый алгоритм реагирует по-своему. Tahoe сбрасывает окно до одного сегмента и начинает разгон заново. NewReno уменьшает окно вдвое. CUBIC умножает окно на 0,7 и наращивает его снова по кубической кривой. BBR на потери почти не смотрит: он строит модель канала по измеренной скорости и минимальному RTT. В общей очереди с остальными BBR в этом прогоне получил меньше всех.",
+      "С 20-й секунды каждый сервер отдаёт файл в одиночку, по очереди с перерывом в 5 с, а pinger пингует его во время загрузки. Скорость у всех похожая, 15–18 Мбит/с, но очереди разные. Алгоритмы, которые реагируют только на потери, заполняют буфер, и ping показывает 80–100 мс. BBR держит очередь почти пустой: ping около 36 мс при 31 мс на пустом канале.",
+      "В этом главный компромисс управления перегрузкой: алгоритмы, реагирующие на потери, загружают канал, заполняя буферы, а BBR старается получить ту же скорость без очереди."
+    ],
+    "watch": [
+      {"at": 1, "text": "Четыре загрузки одновременно. Выберите кадр HTTP на канале r1—r2: графики RTT и данных в пути покажут поведение его алгоритма."},
+      {"at": 20, "text": "Tahoe в одиночку: после каждой потери разгон начинается заново."},
+      {"at": 25, "text": "NewReno: после потери окно уменьшается вдвое — на графике данных в пути видна пила."},
+      {"at": 30, "text": "CUBIC: окно восстанавливается по кубической кривой, быстро вначале и медленно около прежнего максимума. Ping показывает самую длинную очередь, около 95 мс."},
+      {"at": 35, "text": "BBR: очередь почти не растёт, ping около 36 мс."}
+    ]
+  },
+  "nodes": [
+    {
+      "name": "r1",
+      "type": "router"
+    },
+    {
+      "name": "r2",
+      "type": "router"
+    },
+    {
+      "name": "sw1",
+      "type": "switch"
+    },
+    {
+      "name": "sw2",
+      "type": "switch"
+    },
+    {
+      "name": "srv-tahoe",
+      "type": "host",
+      "gateway": "10.1.0.1",
+      "dns": "10.1.0.10",
+      "services": [
+        "dns",
+        "http"
+      ],
+      "tcp": {
+        "congestion": "tahoe"
+      }
+    },
+    {
+      "name": "pc-tahoe",
+      "type": "host",
+      "gateway": "10.2.0.1",
+      "dns": "10.1.0.10"
+    },
+    {
+      "name": "srv-newreno",
+      "type": "host",
+      "gateway": "10.1.0.1",
+      "dns": "10.1.0.10",
+      "services": [
+        "http"
+      ],
+      "tcp": {
+        "congestion": "newreno"
+      }
+    },
+    {
+      "name": "pc-newreno",
+      "type": "host",
+      "gateway": "10.2.0.1",
+      "dns": "10.1.0.10"
+    },
+    {
+      "name": "srv-cubic",
+      "type": "host",
+      "gateway": "10.1.0.1",
+      "dns": "10.1.0.10",
+      "services": [
+        "http"
+      ],
+      "tcp": {
+        "congestion": "cubic"
+      }
+    },
+    {
+      "name": "pc-cubic",
+      "type": "host",
+      "gateway": "10.2.0.1",
+      "dns": "10.1.0.10"
+    },
+    {
+      "name": "srv-bbr",
+      "type": "host",
+      "gateway": "10.1.0.1",
+      "dns": "10.1.0.10",
+      "services": [
+        "http"
+      ],
+      "tcp": {
+        "congestion": "bbr"
+      }
+    },
+    {
+      "name": "pc-bbr",
+      "type": "host",
+      "gateway": "10.2.0.1",
+      "dns": "10.1.0.10"
+    },
+    {
+      "name": "pinger",
+      "type": "host",
+      "gateway": "10.2.0.1",
+      "dns": "10.1.0.10"
+    }
+  ],
+  "links": [
+    {
+      "a": "r1",
+      "a_ip": "172.16.0.1/30",
+      "b": "r2",
+      "b_ip": "172.16.0.2/30",
+      "medium": "copper",
+      "bandwidth_mbps": 20,
+      "delay_ms": 15,
+      "noise": 0,
+      "queue_limit": 200
+    },
+    {
+      "a": "r1",
+      "a_ip": "10.1.0.1/24",
+      "b": "sw1",
+      "medium": "fiber",
+      "delay_ms": 0.1,
+      "noise": 0
+    },
+    {
+      "a": "r2",
+      "a_ip": "10.2.0.1/24",
+      "b": "sw2",
+      "medium": "fiber",
+      "delay_ms": 0.1,
+      "noise": 0
+    },
+    {
+      "a": "srv-tahoe",
+      "a_ip": "10.1.0.10/24",
+      "b": "sw1",
+      "medium": "fiber",
+      "delay_ms": 0.1,
+      "noise": 0
+    },
+    {
+      "a": "pc-tahoe",
+      "a_ip": "10.2.0.10/24",
+      "b": "sw2",
+      "medium": "fiber",
+      "delay_ms": 0.1,
+      "noise": 0
+    },
+    {
+      "a": "srv-newreno",
+      "a_ip": "10.1.0.11/24",
+      "b": "sw1",
+      "medium": "fiber",
+      "delay_ms": 0.1,
+      "noise": 0
+    },
+    {
+      "a": "pc-newreno",
+      "a_ip": "10.2.0.11/24",
+      "b": "sw2",
+      "medium": "fiber",
+      "delay_ms": 0.1,
+      "noise": 0
+    },
+    {
+      "a": "srv-cubic",
+      "a_ip": "10.1.0.12/24",
+      "b": "sw1",
+      "medium": "fiber",
+      "delay_ms": 0.1,
+      "noise": 0
+    },
+    {
+      "a": "pc-cubic",
+      "a_ip": "10.2.0.12/24",
+      "b": "sw2",
+      "medium": "fiber",
+      "delay_ms": 0.1,
+      "noise": 0
+    },
+    {
+      "a": "srv-bbr",
+      "a_ip": "10.1.0.13/24",
+      "b": "sw1",
+      "medium": "fiber",
+      "delay_ms": 0.1,
+      "noise": 0
+    },
+    {
+      "a": "pc-bbr",
+      "a_ip": "10.2.0.13/24",
+      "b": "sw2",
+      "medium": "fiber",
+      "delay_ms": 0.1,
+      "noise": 0
+    },
+    {
+      "a": "pinger",
+      "a_ip": "10.2.0.50/24",
+      "b": "sw2",
+      "medium": "fiber",
+      "delay_ms": 0.1,
+      "noise": 0
+    }
+  ],
+  "traffic": [
+    {
+      "at": 1,
+      "from": "pc-tahoe",
+      "type": "http",
+      "to": "srv-tahoe",
+      "path": "/bytes/4000000"
+    },
+    {
+      "at": 1,
+      "from": "pc-newreno",
+      "type": "http",
+      "to": "srv-newreno",
+      "path": "/bytes/4000000"
+    },
+    {
+      "at": 1,
+      "from": "pc-cubic",
+      "type": "http",
+      "to": "srv-cubic",
+      "path": "/bytes/4000000"
+    },
+    {
+      "at": 1,
+      "from": "pc-bbr",
+      "type": "http",
+      "to": "srv-bbr",
+      "path": "/bytes/4000000"
+    },
+    {
+      "at": 0.5,
+      "from": "pinger",
+      "type": "ping",
+      "to": "srv-tahoe",
+      "count": 8
+    },
+    {
+      "at": 20,
+      "from": "pc-tahoe",
+      "type": "http",
+      "to": "srv-tahoe",
+      "path": "/bytes/4000000"
+    },
+    {
+      "at": 20.5,
+      "from": "pinger",
+      "type": "ping",
+      "to": "srv-tahoe",
+      "count": 3
+    },
+    {
+      "at": 25,
+      "from": "pc-newreno",
+      "type": "http",
+      "to": "srv-newreno",
+      "path": "/bytes/4000000"
+    },
+    {
+      "at": 25.5,
+      "from": "pinger",
+      "type": "ping",
+      "to": "srv-newreno",
+      "count": 3
+    },
+    {
+      "at": 30,
+      "from": "pc-cubic",
+      "type": "http",
+      "to": "srv-cubic",
+      "path": "/bytes/4000000"
+    },
+    {
+      "at": 30.5,
+      "from": "pinger",
+      "type": "ping",
+      "to": "srv-cubic",
+      "count": 3
+    },
+    {
+      "at": 35,
+      "from": "pc-bbr",
+      "type": "http",
+      "to": "srv-bbr",
+      "path": "/bytes/4000000"
+    },
+    {
+      "at": 35.5,
+      "from": "pinger",
+      "type": "ping",
+      "to": "srv-bbr",
+      "count": 3
+    }
+  ]
+}

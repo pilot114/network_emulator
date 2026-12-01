@@ -1,0 +1,42 @@
+{
+  "about": {
+    "title": "Двойной стек IPv4 и IPv6",
+    "text": [
+      "Сеть работает одновременно на IPv4 и IPv6. Маршрутизаторам и серверу адреса IPv6 заданы вручную, а pc6 получает свой адрес сам, через SLAAC. Он рассылает Router Solicitation, r1 отвечает Router Advertisement с префиксом 2001:db8:1::/64, и pc6 составляет адрес из префикса и своего MAC (EUI-64). Перед тем как пользоваться адресом, pc6 около секунды проверяет, что адрес никем не занят (DAD). У pc4 для сравнения только IPv4.",
+      "Вместо ARP в IPv6 работает NDP: соседей ищут сообщениями Neighbor Solicitation и Neighbor Advertisement, причём не широковещанием, а групповой рассылкой.",
+      "Когда pc6 открывает сайт srv по имени, DNS возвращает обе записи, A и AAAA, и алгоритм Happy Eyeballs, как в браузере, пробует IPv6 первым. pc4 скачивает тот же файл по IPv4. Пути у обоих одинаковые, поэтому и скорость почти одинаковая.",
+      "В конце pc4 пытается пропинговать pc6 по IPv6 и сразу получает отказ: у самого pc4 адреса IPv6 нет, так что в сеть не уходит ни одного кадра."
+    ],
+    "watch": [
+      {"at": 0, "text": "Router Solicitation и Router Advertisement (протокол NDP): pc6 узнаёт префикс сети."},
+      {"at": 2, "text": "Два ping одновременно: ICMPv6 от pc6 и ICMP от pc4. Вместо запросов ARP у pc6 — Neighbor Solicitation."},
+      {"at": 3, "text": "traceroute по IPv6: хопы 2001:db8:1::1, 2001:db8:ff::2 и сам сервер."},
+      {"at": 4, "text": "Happy Eyeballs: pc6 качает файл по IPv6, pc4 тот же файл — по IPv4."}
+    ]
+  },
+  "nodes": [
+    {"name": "r1", "type": "router"},
+    {"name": "r2", "type": "router"},
+    {"name": "sw1", "type": "switch"},
+    {"name": "sw2", "type": "switch"},
+    {"name": "srv", "type": "host", "gateway": "10.2.0.1", "dns": "10.2.0.10", "services": ["dns", "http"]},
+    {"name": "pc6", "type": "host", "gateway": "10.1.0.1", "dns": "10.2.0.10", "ipv6": true},
+    {"name": "pc4", "type": "host", "gateway": "10.1.0.1", "dns": "10.2.0.10"}
+  ],
+  "links": [
+    {"a": "r1", "a_ip": "172.16.0.1/30", "a_ip6": "2001:db8:ff::1/64", "b": "r2", "b_ip": "172.16.0.2/30", "b_ip6": "2001:db8:ff::2/64", "medium": "fiber", "delay_ms": 5, "noise": 0},
+    {"a": "r1", "a_ip": "10.1.0.1/24", "a_ip6": "2001:db8:1::1/64", "b": "sw1", "medium": "copper", "delay_ms": 0.2, "noise": 0},
+    {"a": "pc6", "a_ip": "10.1.0.10/24", "b": "sw1", "medium": "copper", "delay_ms": 0.2, "noise": 0},
+    {"a": "pc4", "a_ip": "10.1.0.11/24", "b": "sw1", "medium": "copper", "delay_ms": 0.2, "noise": 0},
+    {"a": "r2", "a_ip": "10.2.0.1/24", "a_ip6": "2001:db8:2::1/64", "b": "sw2", "medium": "copper", "delay_ms": 0.2, "noise": 0},
+    {"a": "srv", "a_ip": "10.2.0.10/24", "a_ip6": "2001:db8:2::10/64", "b": "sw2", "medium": "copper", "delay_ms": 0.2, "noise": 0}
+  ],
+  "traffic": [
+    {"at": 2, "from": "pc6", "type": "ping", "to": "srv", "count": 3, "ipv6": true},
+    {"at": 2, "from": "pc4", "type": "ping", "to": "srv", "count": 3},
+    {"at": 3, "from": "pc6", "type": "traceroute", "to": "srv", "ipv6": true},
+    {"at": 4, "from": "pc6", "type": "http", "to": "srv", "path": "/bytes/200000"},
+    {"at": 4, "from": "pc4", "type": "http", "to": "srv", "path": "/bytes/200000"},
+    {"at": 6, "from": "pc4", "type": "ping", "to": "pc6", "count": 2, "ipv6": true}
+  ]
+}
